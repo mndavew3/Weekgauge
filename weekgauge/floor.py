@@ -38,10 +38,9 @@ STEPS = (
 )
 
 
-def first_step(folder, model, state):
-    """Tokens Claude read on its first step, for a one-word question, with only the parts named in `state` switched on."""
-    command, env = [claude(), '-p', '--model', model, '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--max-budget-usd', '1',
-                    '--permission-mode', 'dontAsk'], dict(os.environ)     # never asks, and never takes a looser default from your settings
+def switches(state):
+    """The flags and environment that leave only the parts named in `state` switched on. Sign-in is not touched."""
+    command, env = [], dict(os.environ)
     if state['system']:
         command += ['--system-prompt', state['system']]
     if not state['tools']:
@@ -57,6 +56,14 @@ def first_step(folder, model, state):
         env['CLAUDE_CODE_DISABLE_CLAUDE_MDS'] = '1'
     if not state['memory']:
         env['CLAUDE_CODE_DISABLE_AUTO_MEMORY'] = '1'
+    return command, env
+
+
+def first_step(folder, model, state):
+    """Tokens Claude read on its first step, for a one-word question, with only the parts named in `state` switched on."""
+    flags, env = switches(state)
+    command = [claude(), '-p', '--model', model, '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--max-budget-usd', '1',
+               '--permission-mode', 'dontAsk', *flags]     # never asks, and never takes a looser default from your settings
     with tempfile.TemporaryDirectory() as empty:
         try:
             r = subprocess.run(command, input='Reply with the one word OK.', cwd=folder if state['here'] else empty, env=env, capture_output=True, text=True, encoding='utf-8', timeout=300)

@@ -80,8 +80,14 @@ def numbers(given):
             out[public(name)] = out.get(public(name), 0) + int(n)
         return out
 
+    s = given['score']
+    if s:     # figures, a public model name, a version number and the job set's code
+        s = dict(score=None if s['score'] is None else float(s['score']), low=None if s['low'] is None else float(s['low']),
+                 high=None if s['high'] is None else float(s['high']), model=model(s['model']), version=version(s['version']),
+                 jobs=s['jobs'] if re.fullmatch(r'[0-9a-f]{12}', str(s['jobs'])) else 'another', job_count=int(s['job_count']), rounds=int(s['rounds']),
+                 yours=tuple(map(int, s['yours'])), plain=tuple(map(int, s['plain'])), tokens=float(s['tokens']))
     plain = given['plain']
-    return dict(setup=pair(given['setup']), weight=pair(given['weight']),
+    return dict(score=s, setup=pair(given['setup']), weight=pair(given['weight']),
                 ranges={k: tuple(map(float, given['ranges'][k])) for k in ('setup', 'weight') if given['ranges'].get(k)},
                 models=counted(given['models'], model), versions=counted(given['versions'], version),
                 plain=dict(tokens=float(plain['tokens']), model=model(plain['model']), at=float(plain['at'])) if plain else None)

@@ -9,7 +9,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-from . import bench, card, demo, floor, grade, judge, page, share
+from . import bench, card, demo, floor, grade, jobs, judge, page, score, share
 from .config import DAYS, DEFAULTS, Clock, Trouble, data_folder, load as load_config, records_folder
 from .measure import JUDGED, TOTALS, WORDS, Z90, changes_of, compute, connect, group_of, load, setting, store, typical
 
@@ -72,7 +72,7 @@ def check(db, conf, mix, save):
 def main():
     if hasattr(sys.stdout, 'reconfigure'):
         sys.stdout.reconfigure(errors='replace')
-    ap = argparse.ArgumentParser(prog='weekgauge', description='What one prompt sets off in Claude Code, week by week. Reads the chat records on this computer. Only grade, floor and bench run use the network, through your own claude command.')
+    ap = argparse.ArgumentParser(prog='weekgauge', description='What one prompt sets off in Claude Code, week by week. Reads the chat records on this computer. Only grade, floor, bench run and score use the network, through your own claude command.')
     ap.add_argument('--data', metavar='FOLDER', help='where Weekgauge keeps its own files (default: $WEEKGAUGE_DATA, else .weekgauge in your home folder)')
     ap.add_argument('--records', metavar='FOLDER', help='the "projects" folder of Claude Code (default: found automatically)')
     sub = ap.add_subparsers(dest='command', metavar='command', required=True)
@@ -108,6 +108,10 @@ def main():
     p = sub.add_parser('floor', help='OPTIONAL: measure what each part of your setup costs at every step (uses your tokens)')
     p.add_argument('--model', required=True)
     p.add_argument('--folder', default='.', help='the folder to start Claude Code in (default: this one)')
+    p = sub.add_parser('score', help='OPTIONAL: the Weekgauge Score, three fixed jobs with your setup and with plain Claude Code (--model runs it and uses your tokens)')
+    p.add_argument('--model', help='run the score with this model; without it, show the stored score')
+    p.add_argument('--rounds', type=int, default=score.DEFAULT_ROUNDS, help='how often to run every job both ways (default: %(default)s; at least 2)')
+    p.add_argument('--only', choices=tuple(jobs.TASKS), help='one job both ways, as a trial that is not stored')
     p = sub.add_parser('demo', help='make up records and a config in a folder, to try everything without private data')
     p.add_argument('folder')
     for name in ('update', 'weeks', 'week', 'page', 'export'):
@@ -152,6 +156,12 @@ def main():
         for r in bench.runs(db, clock):
             print(f'{r["day"]}  {r["model"]:<28}{r["version"]:<10}{r["passed"]} of {r["tasks"]} passed  {r["std"] / 1e3:>8,.0f} thousand standard tokens  {r["steps"]} steps')
         return
+    if args.command == 'score':
+        if args.only and not args.model:
+            raise Trouble('name the model with --model')
+        if args.model:
+            score.run(db, args.model, args.rounds, args.only)
+        return None if args.only else print(score.said(score.latest(db)))
     if args.command == 'floor':
         return floor.audit(db, args.folder, args.model)
     if args.command == 'grade':

@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from weekgauge import bench, card, demo, floor, grade, judge, measure, share     # noqa: E402
+from weekgauge import bench, card, demo, floor, grade, jobs, judge, measure, score, share     # noqa: E402
 from weekgauge.__main__ import main                          # noqa: E402
 from weekgauge.config import DEFAULTS, Clock, Trouble, load, records_folder, source     # noqa: E402
 
@@ -121,6 +121,7 @@ class Planted(unittest.TestCase):
         db.execute("INSERT INTO own_change (at, label) VALUES (?, 'SECRET <b>change</b>')", (at - 20 * 86400,))
         db.execute("INSERT INTO own_change (at, label) VALUES (?, 'SECRET two')", (at - 21 * 86400,))
         db.execute("INSERT INTO bench VALUES ('r', 1, 'SECRET-model', 'SECRET', 'find', 1, 1, 1, 1, 1)")
+        db.executemany("INSERT INTO score VALUES ('s', 1, 'SECRET-model', 'SECRET', 'SECRET', 1, ?, ?, 'SECRET', 1, 1, 1, 1, 1)", [(n, setup) for n in (1, 2) for setup in ('yours', 'plain')])
         week = self.starts[-1]
         db.execute("INSERT INTO week_value VALUES (?, 'model:claude-opus-5-SECRET', 60, NULL, NULL, 1, 'SECRET', 'x', 0)", (week,))
         db.execute("INSERT INTO week_value VALUES (?, 'SECRET', 60, NULL, NULL, 1, 'SECRET', 'x', 0)", (week,))
@@ -240,6 +241,68 @@ class Numbers(unittest.TestCase):
             db.close()
             self.assertEqual((row['unit'], round(row['now'])), ('redos per 100 messages, from your own query', 5))
             self.assertNotIn('mine.db', (data / 'weekgauge.html').read_text(encoding='utf-8'))
+
+
+class Score(unittest.TestCase):
+    def test_the_formula(self):
+        rows = [('yours', 'a', 1, 200.0), ('plain', 'a', 1, 100.0), ('yours', 'b', 0, 800.0), ('plain', 'b', 1, 100.0)]
+        self.assertAlmostEqual(score.one_round(rows), 100 * (0.5 * 0.125) ** 0.5 * 1 / 2)
+        same = [(setup, job, 1, 100.0) for setup in ('yours', 'plain') for job in 'ab']
+        self.assertAlmostEqual(score.one_round(same), 100)
+        self.assertIsNone(score.one_round([('yours', 'a', 1, 1.0), ('plain', 'a', 0, 1.0)]))
+
+    def test_every_checker_refuses_untouched_files_and_accepts_the_answer(self):
+        self.assertEqual(score.selftest(), len(jobs.TASKS))
+        self.assertEqual(score.jobs_version(), score.jobs_version())
+
+    def test_the_setups_take_turns_going_first(self):
+        self.assertEqual(score.plan(2, ['a', 'b']), [(1, 'yours', 'a'), (1, 'yours', 'b'), (1, 'plain', 'a'), (1, 'plain', 'b'),
+                                                     (2, 'plain', 'a'), (2, 'plain', 'b'), (2, 'yours', 'a'), (2, 'yours', 'b')])
+
+    def test_the_stored_score_is_the_middle_round_with_its_spread(self):
+        with tempfile.TemporaryDirectory() as d:
+            db = measure.connect(Path(d))
+            for n, mine in enumerate((400.0, 100.0, 200.0), 1):
+                for setup, std in (('yours', mine), ('plain', 100.0)):
+                    r = dict(model='m', passed=1, tokens=10, std=std, steps=1, usd=0)
+                    score.store(db, 'r', '1.0', 'a' * 12, 1, n, setup, score.WARM, r)
+                    score.store(db, 'r', '1.0', 'a' * 12, 1, n, setup, 'ship', r)
+                if n == 1:
+                    self.assertIsNone(score.latest(db))     # one round is not enough to show a spread
+            got = score.latest(db)
+            db.close()
+        self.assertEqual([round(got[k]) for k in ('score', 'low', 'high', 'rounds')], [50, 25, 100, 3])
+        self.assertEqual((got['yours'], got['plain'], got['tokens']), ((3, 3), (3, 3), 120))
+
+    def test_a_trial_and_a_run_with_a_made_up_claude(self):
+        commands = []
+
+        def chat(command, asks, cwd, env):
+            commands.append((command, env))
+            self.assertEqual(asks[0], score.OPENING)
+            used = lambda k: {'claude-sonnet-5-6': dict(inputTokens=0, outputTokens=0, cacheReadInputTokens=1000 * k, cacheCreationInputTokens=0)}
+            return [dict(subtype='success', num_turns=1, modelUsage=used(k)) for k in (1, 3)]
+
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(score, 'claude', return_value='claude'), mock.patch.object(score, 'chat', side_effect=chat), \
+                mock.patch.object(score, 'version_of_claude', return_value='1.2.3'):
+            db = measure.connect(Path(d))
+            with contextlib.redirect_stdout(io.StringIO()):
+                score.run(db, 'claude-sonnet-5-6', only='ship')
+                self.assertIsNone(score.latest(db))
+                with self.assertRaises(Trouble):
+                    score.run(db, 'claude-sonnet-5-6', rounds=1)
+                score.run(db, 'claude-sonnet-5-6', rounds=2)
+            got = score.latest(db)
+            db.close()
+        chats = 2 * 2 * len(jobs.TASKS)
+        self.assertEqual((got['rounds'], got['model'], got['version'], got['tokens']), (2, 'claude-sonnet-5-6', '1.2.3', chats * 3000))
+        self.assertEqual((got['score'], got['yours'][0]), (None, 0))     # the made-up Claude did no work
+        for command, env in commands:
+            self.assertIn('--strict-mcp-config', command)
+            self.assertEqual(command[command.index('--tools') + 1], 'Read,Edit,Write,Glob,Grep')
+            if env:     # plain
+                self.assertEqual((command[command.index('--setting-sources') + 1], env['CLAUDE_CODE_DISABLE_CLAUDE_MDS']), ('', '1'))
+        self.assertEqual(sum(bool(env) for _, env in commands), 1 + 2 * len(jobs.TASKS))
 
 
 class Records(unittest.TestCase):

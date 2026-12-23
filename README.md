@@ -10,20 +10,64 @@ Weekgauge reads the records Claude Code already keeps on your computer and shows
 
 ## Numbers you can compare
 
-The top of the page has two numbers. Each has the same definition for everybody. Neither is adjusted for how hard your prompts were, and the kind of work you do still moves them.
+The top of the page has up to three numbers. Each has the same definition for everybody. None is adjusted for how hard your prompts were, and the kind of work you do still moves Setup and Weight per step.
 
 | Number | What it is | Better |
 |---|---|---|
+| **Score** | Your setup against plain Claude Code on the same three small jobs. Plain is 100. Optional. | higher |
 | **Setup** | Tokens read on the first step of a new chat. | lower |
 | **Weight per step** | Tokens read per model call. | lower |
 
-Both come from your records and cost nothing to get. Before you set your number next to someone else's, read [how each number is computed](#how-the-numbers-are-computed).
+Setup and Weight per step come from your records and cost nothing to get. The score has to be run, and it uses your tokens: see [The score](#the-score). Before you set your number next to someone else's, read [how each number is computed](#how-the-numbers-are-computed).
 
-**Is my number good?** There is no overall rating yet, so the page can't say. For Setup there is one reference: if you have run the optional `floor` command, the page shows "plain: N" beside your number. That is what plain Claude Code reads on its first step, with nothing of yours added. If you haven't, the page tells you how to get it. Weight per step has no reference figure.
+**Is my number good?** The score has a fixed reference: plain Claude Code is 100, on those three jobs only. It is not a rating of your setup as a whole. For Setup there is one reference: if you have run the optional `floor` command, the page shows "plain: N" beside your number. That is what plain Claude Code reads on its first step, with nothing of yours added. If you haven't, the page tells you how to get it. Weight per step has no reference figure.
 
-To compare with another person, set your two numbers next to theirs, check the models, versions and ranges shown under them, and divide. A Setup of 30 thousand against 60 thousand means half the tokens read at the start of a chat. If the two likely ranges overlap, don't call it a difference.
+To compare Setup and Weight per step with another person, set your two numbers next to theirs, check the models, versions and ranges shown under them, and divide. A Setup of 30 thousand against 60 thousand means half the tokens read at the start of a chat. If the two likely ranges overlap, don't call it a difference.
 
-A third number, a score from identical jobs run with and without your setup, is still being tested.
+## The score
+
+This is version 1, not yet validated by others.
+
+The Weekgauge Score puts your setup next to Claude Code with nothing of yours added, on the same jobs. It is optional, and it uses your tokens:
+
+    python3 -m weekgauge score --model MODEL
+
+**The jobs.** The program writes three small projects into a temporary folder, the same every time:
+
+- fix a bug that a ticket describes, and note the fix in the change log;
+- check 14 settings files against a policy, correct the ones that break it, and list them;
+- give a function a new argument, and pass it from every place that calls it.
+
+Code decides pass or fail. Each job took Claude about 13 to 26 turns in our runs.
+
+**The two sides.** Every job runs once with your setup and once with plain Claude Code: same model, same Claude Code version, your own sign-in, and the same five file tools (read, edit, write, find and search files).
+
+- **Your setup** is what you have set for all your folders: settings (the effort level among them), CLAUDE.md and rules files, hooks, plugins and automatic memory. The jobs run in a temporary folder, so the settings and CLAUDE.md of your projects take no part.
+- **Plain** switches off your settings (`--setting-sources ""`), your hooks, your CLAUDE.md and rules files, and automatic memory. Claude Code's own instructions stay. Settings that an administrator manages still apply. If your sign-in comes from a line in your settings file, plain cannot sign in, and you get no score.
+
+**The formula.**
+
+    score = 100 x geometric mean over the jobs of (plain standard tokens / your standard tokens)
+                x (your jobs passed / plain jobs passed)
+
+Plain is 100. Higher is better. A score of 50 with every job passed means your setup used about twice the standard tokens of plain Claude Code. A standard token is explained under "How to read the page"; the score always uses those weights, even if you changed yours. If plain passes no job, there is no score.
+
+**Warm cache.** Each job is a new chat. It opens with one short message ("Reply with the one word OK.") that is not counted, so your setup is already in Claude's cache when the job arrives, as it is for every message after the first in a chat of your own.
+
+**Rounds and spread.** Every job runs both ways three times (`--rounds`, at least 2), and the two sides take turns going first. Each round gives a score. You see the middle one, with the lowest and the highest. **A gap between two scores that is inside the spread is not a real difference.** The spread only shows how much a second run of the same jobs moves the number. Other jobs could move it more.
+
+**Comparing two scores** works only when the job set code, the model and the Claude Code version are the same. All three are shown with the score, with the number of jobs passed.
+
+**What is not in the score**
+
+- MCP servers and the browser link are off on both sides, because they could give Claude a command line or the web. The jobs have no way to use your skills or helpers either, and Claude is not given their lists. So what all of these add is not counted.
+- The opening message is not counted, so neither is the cost of saving your setup to the cache when a chat starts. If your setup is large, that cost is real, and Setup shows its size.
+- Model calls that your hooks start on their own are not in Claude Code's count for the chat.
+- Quality beyond pass or fail, and your own kind of work. A part of your setup that helps on hard work can still lower the score on three small jobs. A low score for a large setup is a true result for these jobs, and no more than that.
+
+**What a run costs.** Our one full run (3 jobs, both ways, 3 rounds, 18 chats, Claude Sonnet 5.6, Claude Code 2.1.353) took 2,239,414 raw tokens, which is 767,122 standard tokens. In that run a chat of ours with our setup read about 25 thousand tokens at its first step, and a plain one about 6 thousand. Our Setup number is much larger than 25 thousand, mostly because of what the score leaves out. A larger setup uses more. To try one job both ways first, add `--only ship`; ours took 231,032 raw tokens. Each chat has a spending stop of 3 US dollars.
+
+**Safety.** Your hooks really run in your setup's chats, and can do whatever they do. Claude gets no command line and no web tool, but the temporary folder is not sealed off from the rest of your computer. The checks run the code that Claude changed. The chats stay in your Claude Code records as chats nobody typed in, so they count in your week's totals.
 
 ## Your weekly scorecard
 
@@ -71,7 +115,7 @@ This is the first version. Nobody else has checked these definitions yet.
 
 **Behind these numbers**, the page lists the models and Claude Code versions of the model calls in those 28 days, on a shared page too.
 
-**Which days.** "Compare" uses the last 28 days of records. "Your week" uses the same two definitions on one week at a time: the latest full week, the week before it, and the four full weeks before it. A week needs five new chats before its setup is called better or worse. Better or worse appears only when the ranges of the two figures do not overlap. Trips is the steps of a typical prompt, with the mix of short and long prompts held the same.
+**Which days.** Setup and Weight per step under "Compare" use the last 28 days of records. "Your week" uses the same two definitions on one week at a time: the latest full week, the week before it, and the four full weeks before it. A week needs five new chats before its setup is called better or worse. Better or worse appears only when the ranges of the two figures do not overlap. Trips is the steps of a typical prompt, with the mix of short and long prompts held the same.
 
 **When two people's numbers are not comparable**
 
@@ -85,6 +129,8 @@ This is the first version. Nobody else has checked these definitions yet.
 ## Real results from one PC
 
 These pictures come from one of our PCs. They were made with `--share`, which leaves out every name, so folders show up as "project A", "project B" and so on. Your numbers will be different.
+
+**The score.** One full run on this PC gave **54**: three rounds, which went from 54 to 56, with all 9 jobs passed on each side (Claude Sonnet 5.6, Claude Code 2.1.353). On the same jobs, plain Claude Code used a little over half as many standard tokens as our setup. The score is the first box in the picture near the top of this page.
 
 **What Claude reads before it does any work, per folder.** We call this the floor. In project A it climbed for weeks, then dropped. Most of these cards go by the read right after a compaction, when Claude has shortened a long chat. That is not the Setup number, which counts only the first step of a new chat.
 
@@ -135,13 +181,14 @@ That writes `weekgauge.html` in a folder called `.weekgauge` in your home folder
 | `export figures.csv` | Saves every figure for your own charts. |
 | `check` | Tests whether the ranges hold up on your own weeks. Add `--save` to keep the result. |
 
-Three more commands are optional. They run your own `claude` command, so **they use your tokens**:
+Four more commands are optional. They run your own `claude` command, so **they use your tokens**:
 
 | Command | What it does |
 |---|---|
 | `floor --model MODEL --folder FOLDER` | Measures what each part of your setup costs. It starts Claude with almost nothing and adds one part at a time. That takes twelve short runs. |
 | `grade --model MODEL` | Asks Claude how difficult a sample of your prompts was, so you can compare weeks with harder and easier work. |
 | `bench run --model MODEL` | Runs the same six small jobs each time and checks the answers. |
+| `score --model MODEL` | Runs three jobs with your setup and with plain Claude Code, and gives the Weekgauge Score. `score` alone shows the stored score and uses no tokens. |
 
 **What they can cost.** The code sets no limit in tokens. It does give every call a spending stop of 1 US dollar (`--max-budget-usd 1`), which Claude Code counts at API prices, so a call can end a little above it. On a subscription the calls use your usage limit.
 
@@ -150,6 +197,7 @@ Three more commands are optional. They run your own `claude` command, so **they 
 | `floor` | 12 short runs | Each run answers a one-word question with more of your setup loaded, up to about what a new chat of yours reads. | 12 dollars |
 | `grade` | One for every 20 prompts. By default up to 60 prompts from each of 6 weeks, so 18 calls at most. | Up to 2,000 characters of each prompt and 600 characters of what Claude said before it. | 18 dollars with the defaults |
 | `bench run` | 6 jobs (1 with `--only`) | Each job is a small task that takes several steps, each reading your setup again. | 6 dollars |
+| `score` | 18 chats of two messages (2 chats with `--only`; 6 more for each round above 3) | A one-word opening message, then a job that reads several files and changes some. | 54 dollars with 3 rounds |
 
 These stops are upper limits, not estimates of what a run uses.
 
@@ -202,10 +250,11 @@ A few more things to know:
 
 **Weekgauge doesn't send your data anywhere.** It has no tracking, and the page loads nothing from the internet.
 
-The three optional commands are the exception, because they start your own `claude` command under your own account:
+The four optional commands are the exception, because they start your own `claude` command under your own account:
 
 - `grade` sends the text of some of your prompts, plus up to 600 characters of what Claude said just before each one.
 - `floor` and `bench run` send short fixed texts from this program, along with whatever your setup always sends, such as your rules files and memory. Your hooks will run for real.
+- `score` sends short fixed texts and made-up project files from this program, once along with whatever your setup always sends and once without it. The tools and limits are those of `bench run`, described below. It keeps numbers, the model, the version and the job set code.
 - `floor` has to load your tools and MCP servers to count them, so Claude has them in those runs. It is asked for one word only. It starts in the `dontAsk` permission mode, so nothing runs that your own permission rules don't already allow.
 - `bench run` lets Claude read, search and write files in a new temporary folder. Claude gets no command line, no web tool and no MCP servers, and the browser link is off. So bench results show your setup without its MCP servers, and runs made before this change may have had them. Your hooks still run and can do whatever they do. The folder isn't sealed off from the rest of your computer. One check runs a small Python file
   that Claude has fixed.
@@ -251,7 +300,7 @@ We made Weekgauge because we didn't see these things in their descriptions: a cl
 
 ## Has it been tested?
 
-On Linux with Python 3.12 and Claude Code 2.1.353, yes. It's written to work on macOS and Windows too, but **nobody has tried it there yet**. If you do, please tell us how it went.
+On Linux with Python 3.12 and Claude Code 2.1.353, yes. The score has had one full run, on one PC, with one model. It's written to work on macOS and Windows too, but **nobody has tried it there yet**. If you do, please tell us how it went.
 
 To run the tests, which use made-up records only:
 

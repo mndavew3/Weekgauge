@@ -3,6 +3,7 @@ import datetime
 import statistics
 import time
 
+from . import score
 from .floor import PLAIN, RECENT
 from .judge import baseline, compare, state, tool_note
 from .measure import BETTER, typical
@@ -44,7 +45,7 @@ def numbers(db, stretch=1.4):
         return dict(db.execute(f'SELECT {column}, COUNT(*) FROM step_tool WHERE at > ? GROUP BY 1', (since,)))
 
     plain = db.execute('SELECT whole, model, at FROM audit WHERE part=? ORDER BY at DESC LIMIT 1', (PLAIN,)).fetchone()
-    return dict(setup=typical_of('setup', "SELECT at, tokens FROM floor WHERE kind='new chat' AND at > ?"),
+    return dict(score=score.latest(db), setup=typical_of('setup', "SELECT at, tokens FROM floor WHERE kind='new chat' AND at > ?"),
                 weight=typical_of('weight', 'SELECT at, read FROM step_read WHERE at > ?'), ranges=ranges,
                 models=behind('model'), versions=behind('version'), plain=dict(zip(('tokens', 'model', 'at'), plain)) if plain else None)
 

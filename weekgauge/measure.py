@@ -358,6 +358,8 @@ CREATE TABLE IF NOT EXISTS own_change (id INTEGER PRIMARY KEY, at REAL, label TE
 CREATE TABLE IF NOT EXISTS grade (key TEXT PRIMARY KEY, grade INTEGER, model TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS bench (run TEXT, at REAL, model TEXT, version TEXT, task TEXT, passed INTEGER, tokens REAL, std REAL, steps INTEGER, usd REAL);
 CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS score (run TEXT, at REAL, model TEXT, version TEXT, jobs TEXT, job_count INTEGER, round INTEGER, setup TEXT, task TEXT,
+  passed INTEGER, tokens REAL, std REAL, steps INTEGER, usd REAL);
 CREATE TABLE IF NOT EXISTS step_read (key TEXT PRIMARY KEY, at REAL, read INTEGER);
 CREATE TABLE IF NOT EXISTS step_tool (key TEXT PRIMARY KEY, at REAL, model TEXT, version TEXT);
 '''

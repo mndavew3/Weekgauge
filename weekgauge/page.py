@@ -228,18 +228,32 @@ def reference(plain, clock):
             f'with {html.escape(plain["model"])} by the floor command. Another model or version can read a different amount.</p>')
 
 
+def score_card(s):
+    """The Weekgauge Score: stored by the optional "score" command, or how to get it."""
+    if not s:
+        value, more = 'not run yet', ('Your setup against plain Claude Code on the same three small jobs. To get it, run <code>python3 -m weekgauge score --model MODEL</code>. '
+                                      'That is 18 short chats and it uses your tokens. On the PC we tried, they took about 2.2 million raw tokens. Higher is better; plain Claude Code is 100.')
+    else:
+        value = 'cannot be scored' if s['score'] is None else f'{s["score"]:.0f} <span class="soft" style="font-size:20px">plain: 100</span>'
+        spread = f' The middle of {s["rounds"]} rounds, which went from {s["low"]:.0f} to {s["high"]:.0f}. A gap between two scores that is inside this spread is not a real difference.' if s['score'] is not None else ''
+        more = (f'Your setup against plain Claude Code on the same {s["job_count"]} small jobs. Higher is better. Neither side has MCP servers, skills, helpers or your projects\' own files.{spread} Jobs passed: yours {s["yours"][0]} of {s["yours"][1]}, '
+                f'plain {s["plain"][0]} of {s["plain"][1]}. Model {html.escape(s["model"])}, Claude Code {html.escape(s["version"])}, job set {html.escape(s["jobs"])}. '
+                f'The run used {s["tokens"] / 1e6:.1f} million raw tokens. Version 1: nobody else has checked it yet.')
+    return f'<div class="card"><h3>Score</h3><div class="huge">{value}</div><p class="soft">{more}</p></div>'
+
+
 def behind(numbers):
     """The models and Claude Code versions the two numbers were read from."""
     models, versions = numbers['models'], numbers['versions']
     if not models:
-        return '<p>Models and Claude Code versions behind these numbers: not on record yet. Run "update".</p>'
+        return '<p>Models and Claude Code versions behind Setup and Weight per step: not on record yet. Run "update".</p>'
     calls = sum(models.values())
     named = ', '.join(f'{html.escape(name)} {100 * n / calls:.0f}%' if 100 * n >= calls else f'{html.escape(name)} under 1%'
                       for name, n in sorted(models.items(), key=lambda kv: (-kv[1], kv[0])))
     order = sorted(versions, key=lambda v: [int(x) if x.isdigit() else -1 for x in v.split('.')])
     public = [v for v in order if v[0].isdigit()] or order
     spread = public[0] if len(versions) == 1 else f'{public[0]} to {public[-1]} ({len(versions)} versions), most calls on {max(versions, key=versions.get)}'
-    return f'<p>Behind these numbers, by share of model calls: {named}. Claude Code version {html.escape(spread)}.</p>'
+    return f'<p>Behind Setup and Weight per step, by share of model calls: {named}. Claude Code version {html.escape(spread)}.</p>'
 
 
 def area_card(row):
@@ -259,9 +273,9 @@ def top_blocks(numbers, card, clock):
     out = ''
     if numbers:
         beside, about = reference(numbers['plain'], clock)
-        out += ('<section id="compare"><h2>Compare</h2><p>Same definition for everybody, not adjusted for difficulty, '
-                'though the kind of work you do still moves them. There is no overall rating yet: nothing here says that a number is good.</p><div class="numbers">'
-                + number_card('Setup', numbers['setup'], 'new chats', 'Tokens read on the first step of a new chat.', numbers['ranges'].get('setup'), beside, about)
+        out += ('<section id="compare"><h2>Compare</h2><p>Same definition for everybody, not adjusted for difficulty, though the kind of work you do still moves '
+                'Setup and Weight per step. The score compares your setup with plain Claude Code on fixed jobs. Nothing here says that a Setup or a Weight number is good.</p><div class="numbers">'
+                + score_card(numbers['score']) + number_card('Setup', numbers['setup'], 'new chats', 'Tokens read on the first step of a new chat.', numbers['ranges'].get('setup'), beside, about)
                 + number_card('Weight per step', numbers['weight'], 'model calls', 'Tokens read per model call.', numbers['ranges'].get('weight'),
                               after='<p class="soft">There is no reference figure for this number.</p>')
                 + f'</div>{behind(numbers)}</section>')
