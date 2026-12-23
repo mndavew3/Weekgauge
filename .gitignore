@@ -1,0 +1,13 @@
+# your own figures never belong in the repository
+*.db
+*.db-*
+*.sqlite*
+*.jsonl
+*.html
+*.csv
+config.json
+prices.json
+data/
+demo/
+__pycache__/
+*.pyc

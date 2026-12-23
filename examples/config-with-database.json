@@ -1,0 +1,25 @@
+{
+  "_note": "Made-up names. Point these at your own tables, or leave the whole of \"sources\" out.",
+  "week_start_day": "monday",
+  "week_start_hour": 0,
+  "timezone": null,
+  "skip_folders": ["~/scratch"],
+  "sources": {
+    "changes": {
+      "sqlite": "~/notes/worklog.db",
+      "table": "setup_change",
+      "time": "changed_at",
+      "label": "what_changed",
+      "time_without_zone": "utc"
+    },
+    "message_labels": {
+      "sqlite": "~/notes/worklog.db",
+      "table": "message_tag",
+      "time": "tagged_at",
+      "label": "tags",
+      "session": "chat_id",
+      "correction": "correction",
+      "time_without_zone": "utc"
+    }
+  }
+}

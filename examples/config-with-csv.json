@@ -1,0 +1,10 @@
+{
+  "sources": {
+    "changes": {
+      "csv": "~/notes/changes.csv",
+      "time": "date",
+      "label": "what",
+      "time_without_zone": "local"
+    }
+  }
+}

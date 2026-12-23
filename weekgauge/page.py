@@ -1,0 +1,234 @@
+"""One self-contained web page: no outside files, no network, no libraries."""
+import datetime
+import html
+import math
+
+from .floor import PARTS_NOTE
+from .judge import WORD, against_start, baseline, state, tool_note, verdict
+from .measure import BETTER, JUDGED, TYPICAL, WORDS
+
+ARROW = {'improved': '&#10003;', 'regressed': '&#10007;', 'up': '&#8593;', 'down': '&#8595;', 'noise': '&#8776;', 'early': '&#8943;', 'missing': '&#8211;'}
+CHARTS = ('typical_prompt', 'graded_prompt', 'typical_steps', 'typical_step', 'context_per_step', 'cost_typical_prompt', 'corrections', 'interrupted',
+          'relaunched', 'failed_calls', 'repeat_reads', 'minutes_to_answer')
+CSS = '''
+:root{--page:#f9f9f9;--card:#fff;--ink:#191919;--soft:#666;--grid:#e7e7e7;--axis:#c2c2c2;--line:#257de0;--other:#f47230;--good:#006c10;--goodbg:#dff3e1;--bad:#b3261e;--badbg:#fbe3e1}
+@media(prefers-color-scheme:dark){:root{--page:#0b0b0b;--card:#191919;--ink:#efefef;--soft:#9c9c9c;--grid:#303030;--axis:#474747;--line:#338ced;--other:#e76624;--good:#53c556;--goodbg:#12331a;--bad:#ff8a80;--badbg:#421a1a}}
+*{box-sizing:border-box}body{margin:0;padding:24px;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:1360px;margin:auto}h1{font-size:24px;margin:0}h2{font-size:18px;margin:32px 0 4px}p{margin:4px 0 12px;max-width:85ch}.soft{color:var(--soft)}
+.card{background:var(--card);border:1px solid var(--grid);border-radius:8px;padding:16px;overflow-x:auto}.big{font-size:22px;font-weight:600}
+table{border-collapse:separate;border-spacing:2px;font-size:13px;width:100%}th{font-weight:500;color:var(--soft);text-align:left;padding:4px 6px;white-space:nowrap}
+th.m{vertical-align:top;font-size:13px;white-space:normal;min-width:190px;color:var(--ink)}td{padding:5px 6px;border-radius:4px;white-space:nowrap;vertical-align:top}td b{font-size:14px;font-weight:600}
+td i{font-style:normal;font-size:12px}td small{display:block;white-space:normal;line-height:1.3;color:var(--soft)}.improved{background:var(--goodbg)}.improved small{color:var(--good);font-weight:600}.regressed{background:var(--badbg)}
+.regressed small{color:var(--bad);font-weight:600}.up,.down{outline:1px solid var(--axis)}
+.charts{display:grid;grid-template-columns:repeat(auto-fill,minmax(400px,1fr));gap:16px}.card h3{font-size:14px;margin:0 0 6px;font-weight:600}
+svg{display:block;width:100%;height:auto;overflow:visible}svg text{fill:var(--soft);font:11px system-ui,sans-serif}
+.hit{fill:transparent}.hit:hover{fill:var(--line);fill-opacity:.08}#tip{position:fixed;display:none;background:var(--ink);color:var(--page);padding:6px 9px;border-radius:6px;font-size:12px;white-space:pre-line;pointer-events:none;max-width:320px;z-index:9}
+.chip{font-size:12px;padding:1px 6px;border-radius:4px}.chip.improved{color:var(--good)}.chip.regressed{color:var(--bad)}
+ol{margin:6px 0;padding-left:24px}
+'''
+JS = '''const tip=document.getElementById('tip');document.querySelectorAll('[data-tip]').forEach(e=>{e.addEventListener('pointermove',v=>{tip.textContent=e.dataset.tip;
+tip.style.display='block';tip.style.left=Math.min(v.clientX+14,innerWidth-tip.offsetWidth-8)+'px';tip.style.top=Math.min(v.clientY+14,innerHeight-tip.offsetHeight-8)+'px'});
+e.addEventListener('pointerleave',()=>tip.style.display='none')});'''
+
+
+def number(v):
+    return f'{v:,.0f}' if abs(v) >= 100 else f'{v:.1f}' if abs(v) >= 10 else f'{v:.2f}'
+
+
+def signed(p):
+    return '' if p is None else f'{p:+.0f}%'
+
+
+def grid(weeks, shown, conf, running):
+    head = ''.join(f'<th>{w[5:]}{"*" if w == running else ""}</th>' for w in shown)
+    body = ''
+    for name in JUDGED:
+        if not any(name in weeks[w] for w in shown):
+            body += f'<tr><th class="m">{html.escape(WORDS[name])}</th><td colspan="{len(shown)}"><small>{ARROW["missing"]} {WORD["missing"]}</small></td></tr>'
+            continue
+        cells = ''
+        for w in shown:
+            what, percent = state(weeks, w, name, conf)
+            v = weeks[w].get(name)
+            tip = WORD[what] if v is None else f'{WORDS[name]}\nweek from {w}: {number(v[0])} (90% range {number(v[1])} to {number(v[2])})\n{WORD[what]} {signed(percent)}'
+            cells += (f'<td class="{what}" data-tip="{html.escape(tip)}">' + (f'<b>{number(v[0])}</b>' if v else '')
+                      + (f' <i>{signed(percent)}</i>' if what in ('improved', 'regressed', 'up', 'down') else '') + f'<small>{ARROW[what]} {WORD[what]}</small></td>')
+        body += f'<tr><th class="m">{html.escape(WORDS[name])}</th>{cells}</tr>'
+    return f'<table><thead><tr><th>week from</th>{head}</tr></thead><tbody>{body}</tbody></table>'
+
+
+def nice(top):
+    step = 10 ** math.floor(math.log10(top or 1))
+    return next(step * k for k in (1, 1.5, 2, 3, 4, 5, 7.5, 10) if step * k >= top)
+
+
+def chart(weeks, shown, name, conf, changes, clock):
+    """A line over the weeks, the band of its 90% ranges, the range it is judged against, and numbered marks for your changes."""
+    have = [w for w in shown if name in weeks[w]]
+    if len(have) < 2:
+        return ''
+    W, H, L, R, T, B = 460, 230, 40, 12, 26, 36
+    x = {w: L + (W - L - R) * (i + .5) / len(shown) for i, w in enumerate(shown)}
+    base = {w: baseline(weeks, w, name, conf) for w in have}
+    top = nice(max([weeks[w][name][2] for w in have] + [b[2] for b in base.values() if b]))
+    y = lambda v: T + (H - T - B) * (1 - v / top)
+    out = [f'<line x1="{L}" x2="{W - R}" y1="{y(top * k / 4):.1f}" y2="{y(top * k / 4):.1f}" stroke="var(--{"grid" if k else "axis"})"/>'
+           f'<text x="{L - 6}" y="{y(top * k / 4) + 4:.1f}" text-anchor="end">{top * k / 4:g}</text>' for k in range(5)]
+    half = (W - L - R) / len(shown) / 2
+    for w in have:
+        if base[w]:
+            out.append(f'<rect x="{x[w] - half:.1f}" width="{2 * half:.1f}" y="{y(base[w][2]):.1f}" height="{max(y(base[w][1]) - y(base[w][2]), 1):.1f}" fill="var(--soft)" fill-opacity=".16"/>')
+    runs = [[have[0]]]      # the line breaks where weeks are missing
+    for a, b in zip(have, have[1:]):
+        near = (datetime.date.fromisoformat(b) - datetime.date.fromisoformat(a)).days == 7
+        runs[-1].append(b) if near else runs.append([b])
+    for part in runs:
+        band = [f'{x[w]:.1f},{y(weeks[w][name][2]):.1f}' for w in part] + [f'{x[w]:.1f},{y(weeks[w][name][1]):.1f}' for w in reversed(part)]
+        out.append(f'<polygon points="{" ".join(band)}" fill="var(--line)" fill-opacity=".18"/>')
+    for n, (t, _) in enumerate(changes, 1):
+        w = clock.week(t)
+        if w in x:
+            into = (clock.local(t).date() - datetime.date.fromisoformat(w)).days / 7
+            at = x[w] - half + 2 * half * min(max(into, 0), 1)
+            out.append(f'<line x1="{at:.1f}" x2="{at:.1f}" y1="{T - 8}" y2="{H - B}" stroke="var(--ink)" stroke-dasharray="3 3"/><text x="{at:.1f}" y="{T - 12}" text-anchor="middle">{n}</text>')
+    out += [f'<polyline points="{" ".join(f"{x[w]:.1f},{y(weeks[w][name][0]):.1f}" for w in part)}" fill="none" stroke="var(--line)" stroke-width="2"/>' for part in runs]
+    before = None
+    for i, w in enumerate(shown):
+        if len(shown) <= 8 or (len(shown) - 1 - i) % 2 == 0:
+            out.append(f'<text x="{x[w]:.1f}" y="{H - 6}" text-anchor="middle">{w[5:]}</text>')
+        if tool_note(weeks[w]):
+            out.append(f'<text x="{x[w]:.1f}" y="{H - B + 13}" text-anchor="middle">&#9671;</text>')
+        if w not in have:
+            continue
+        what, percent = state(weeks, w, name, conf)
+        v = weeks[w][name]
+        out.append(f'<circle cx="{x[w]:.1f}" cy="{y(v[0]):.1f}" r="4" fill="var(--line)" stroke="var(--card)" stroke-width="2"/>')
+        if what in ('improved', 'regressed'):
+            out.append(f'<text style="fill:var(--{"good" if what == "improved" else "bad"})" x="{x[w]:.1f}" y="{y(v[2]) - 5:.1f}" text-anchor="middle">{ARROW[what]}{" " + signed(percent) if what != before else ""}</text>')
+        before = what
+        tip = f'week from {w}\n{number(v[0])} (90% range {number(v[1])} to {number(v[2])})\n{WORD[what]} {signed(percent)}'
+        if base[w]:
+            tip += f'\nfour weeks before: {number(base[w][0])} ({number(base[w][1])} to {number(base[w][2])})'
+        if tool_note(weeks[w]):
+            tip += '\n' + tool_note(weeks[w])
+        out.append(f'<rect class="hit" x="{x[w] - half:.1f}" y="{T}" width="{2 * half:.1f}" height="{H - T - B}" data-tip="{html.escape(tip)}"/>')
+    way = {'low': 'lower is better', 'high': 'higher is better'}.get(BETTER[name], '')
+    return f'<div class="card"><h3>{html.escape(WORDS[name])}</h3><svg viewBox="0 0 {W} {H}" role="img" aria-label="{html.escape(WORDS[name])} by week">{"".join(out)}</svg><div class="soft" style="font-size:12px">{way}</div></div>'
+
+
+def before_after_block(items, clock):
+    if not items:
+        return ('<p>No changes recorded. Record one with <code>weekgauge change "what you changed"</code>, or name your own table in config.json. '
+                'Each one then gets a before and after here.</p>')
+    rows = ''
+    for n, item in enumerate(items, 1):
+        top = nice(max([max(v[0][2], v[1][2]) for k, v in item['measures'].items() if k == 'typical_prompt'] or [1]))
+        rows += f'<tr><th class="m">{n}. {html.escape(item["label"])}<br><span class="soft">{clock.day(item["at"])}</span></th>'
+        if 'typical_prompt' in item['measures']:
+            old, new, what, percent = item['measures']['typical_prompt']
+            bar = ''
+            for i, (word, v) in enumerate((('before', old), ('after', new))):
+                yy, sx = 14 + 24 * i, lambda q: 52 + 300 * q / top
+                bar += (f'<text x="0" y="{yy + 4}">{word}</text><line x1="{sx(v[1]):.1f}" x2="{sx(v[2]):.1f}" y1="{yy}" y2="{yy}" stroke="var(--line)" stroke-width="6" stroke-opacity=".3" stroke-linecap="round"/>'
+                        f'<circle cx="{sx(v[0]):.1f}" cy="{yy}" r="4.5" fill="var(--line)" stroke="var(--card)" stroke-width="2"/><text x="{sx(v[2]) + 9:.1f}" y="{yy + 4}">{number(v[0])}</text>')
+            rows += f'<td><svg viewBox="0 0 420 48" style="width:420px" role="img" aria-label="before {number(old[0])}, after {number(new[0])}">{bar}</svg></td><td class="{what}"><b>{signed(percent)}</b><small>{ARROW[what]} {WORD[what]}</small></td>'
+            for k in ('typical_steps', 'typical_step'):
+                _, _, w2, p2 = item['measures'][k] if k in item['measures'] else (0, 0, 'missing', None)
+                rows += f'<td class="{w2}"><b>{signed(p2)}</b><small>{ARROW[w2]} {WORD[w2]}</small></td>'
+        else:
+            rows += '<td colspan="4">not available: too few prompts in the 14 days before or after</td>'
+        rows += f'<td>{html.escape("; ".join(item["others"])) or "none"}</td></tr>'
+    return ('<table><thead><tr><th>change</th><th>typical prompt, thousands of standard tokens</th><th>typical prompt</th><th>steps</th><th>tokens per step</th>'
+            f'<th>other changes within 14 days</th></tr></thead><tbody>{rows}</tbody></table>')
+
+
+def thousands(v):
+    return f'{v / 1e3:,.0f} thousand' if v >= 9500 else f'{v / 1e3:.1f} thousand'
+
+
+def floor_chart(f, first, last, changes, clock):
+    W, H, L, R, T, B = 460, 210, 40, 12, 26, 24
+    top = nice(max(v for kind in f['points'].values() for _, v in kind) / 1e3)
+    x, y = (lambda t: L + (W - L - R) * (t - first) / (last - first)), (lambda v: T + (H - T - B) * (1 - v / 1e3 / top))
+    out = [f'<line x1="{L}" x2="{W - R}" y1="{y(top * k * 250):.1f}" y2="{y(top * k * 250):.1f}" stroke="var(--{"grid" if k else "axis"})"/>'
+           f'<text x="{L - 6}" y="{y(top * k * 250) + 4:.1f}" text-anchor="end">{top * k / 4:g}</text>' for k in range(5)]
+    for k in range(5):
+        t = first + (last - first) * k / 4
+        out.append(f'<text x="{x(t):.1f}" y="{H - 6}" text-anchor="{("start", "middle", "middle", "middle", "end")[k]}">{clock.day(t)[5:]}</text>')
+    for n, (t, _) in enumerate(changes, 1):
+        if first <= t <= last:
+            out.append(f'<line x1="{x(t):.1f}" x2="{x(t):.1f}" y1="{T - 8}" y2="{H - B}" stroke="var(--ink)" stroke-dasharray="3 3"/><text x="{x(t):.1f}" y="{T - 12}" text-anchor="middle">{n}</text>')
+    for kind, colour in (('new chat', 'other'), ('after compaction', 'line')):
+        points = f['points'].get(kind, [])
+        out += [f'<circle cx="{x(t):.1f}" cy="{y(v):.1f}" r="3" fill="var(--{colour})" fill-opacity=".35"/>' for t, v in points]
+        line = f['lines'].get(kind, [])
+        out.append(f'<polyline points="{" ".join(f"{x(t):.1f},{y(v):.1f}" for t, v in line)}" fill="none" stroke="var(--{colour})" stroke-width="2"/>')
+        out += [f'<circle cx="{x(t):.1f}" cy="{y(v):.1f}" r="9" class="hit" data-tip="{html.escape(f["name"])}, {kind}\nweek of {clock.day(t)}: middle value {thousands(v)} tokens"/>' for t, v in line]
+    return f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="floor of {html.escape(f["name"])} over time, thousands of tokens">{"".join(out)}</svg>'
+
+
+def floor_block(floors, changes, clock):
+    """The three things that come first: your floor, what the parts of it cost, and folder against folder."""
+    cards = ''
+    for f in floors['folders'][:6]:
+        if not f['points']:
+            continue
+        what, percent, old, new = f['moved']
+        said = f'{thousands(new)} tokens' + (f', {signed(percent)} against the 28 days before ({thousands(old)})' if old else '')
+        cards += (f'<div class="card"><h3>{html.escape(f["name"])}</h3><p><b>{said}</b> <span class="chip {what}">{ARROW[what]} {WORD[what]}</span><br><span class="soft">{f["kind"]}, last 28 days</span></p>'
+                  + floor_chart(f, floors['first'], floors['last'], changes, clock) + '</div>')
+    legend = '<p class="soft"><span style="color:var(--line)">&#9679;</span> right after a compaction (when Claude shortens a long chat) &nbsp; <span style="color:var(--other)">&#9679;</span> start of a new chat &nbsp; line: the middle value of each week. Dashed lines are changes you recorded. In thousands of tokens.</p>'
+    parts = ''
+    for f in floors['folders'][:4]:
+        for n, p in enumerate(f['parts']):
+            parts += (f'<tr><th class="m">{"" if n else html.escape(f["name"])}</th><td>{html.escape(p["part"])}</td><td><b>{number(p["tokens"] / 1e3)}</b></td><td>{p["how"]}</td><td>{f["steps"]:,.0f}</td>'
+                      f'<td><b>{number(p["tokens"] * f["steps"] / 1e6)}</b></td></tr>')
+    rows = ''
+    for f in floors['folders'][:12]:
+        cells = ''
+        for name in ('typical_prompt', 'typical_steps', 'typical_step', 'corrections'):
+            v, what = f['figures'].get(name, (None, 'missing'))
+            word = {'up': 'above the other folders', 'down': 'below the other folders', 'noise': 'no clear difference', 'early': 'nothing to compare with'}.get(what, WORD['missing'] if name == 'corrections' else 'too few prompts')
+            cells += f'<td class="{what}">' + (f'<b>{number(v[0])}</b> <i>({number(v[1])} to {number(v[2])})</i>' if v else '') + f'<small>{ARROW[what]} {word}</small></td>'
+        rows += f'<tr><th class="m">{html.escape(f["name"])}</th><td><b>{number(f["moved"][3] / 1e3) if f["points"] else "-"}</b></td><td>{f["prompts"]:,}</td>{cells}</tr>'
+    none = '<div class="card">Not available: no chats with a compaction or a first step on record.</div>'
+    return f'''<section id="floor"><h2>1. Your floor, and how you changed it</h2><p>Before Claude does any work it reads its own instructions, your rules files, its memory, and the lists of tools and skills. That is the floor. Claude reads all of it again at every step. There is one card for each folder you start Claude Code in.</p>{legend}
+<div class="charts">{cards or none}</div>
+</section><section id="parts"><h2>2. What each added part costs at every step</h2><p>You pay for a skill, tool or rule at every step, even when Claude never uses it. The last column multiplies that by the steps you took in the last 28 days. {PARTS_NOTE}</p>
+<div class="card">{f"<table><thead><tr><th>folder</th><th>part</th><th>thousands of tokens per step</th><th>how we know</th><th>steps in 28 days</th><th>read again in 28 days, millions of tokens</th></tr></thead><tbody>{parts}</tbody></table>" if parts else "Not available: these records do not say what was loaded. The optional command weekgauge floor measures it."}</div>
+</section><section id="folders"><h2>3. Folder against folder</h2><p>Each folder you start Claude Code in has its own rules, memory and tools. This compares each one with all the others together, over the last 28 days. The work differs too, so treat a gap as a reason to take a look.</p>
+<div class="card"><table><thead><tr><th>folder</th><th>floor, thousands</th><th>prompts</th><th>typical prompt, thousands of standard tokens</th><th>steps in it</th><th>thousands per step</th><th>corrections per 100 messages</th></tr></thead><tbody>{rows}</tbody></table></div></section>'''
+
+
+def build(weeks, conf, clock, changes, items, bench, running, count, floors):
+    full = [w for w in sorted(weeks) if 'typical_prompt' in weeks[w]]
+    shown = full[-count:]
+    if not shown:
+        return None
+    closed = [w for w in shown if w != running] or shown
+    word, why = verdict(weeks, closed[-1], conf, running)
+    this, start = weeks[closed[-1]], against_start(weeks, closed[-1], 'typical_prompt', conf)
+    tiles = ''.join(f'<div class="card"><div class="soft">{label}</div><div class="big">{value}</div></div>' for label, value in (
+        ('typical prompt, thousands of standard tokens', number(this['typical_prompt'][0])), ('share taken by the most expensive 5% of prompts', f'{this["big_job_share"][0]:.0f}%'),
+        ('the whole week, millions of standard tokens', number(this['tokens_standard'][0]))))
+    since = f'<p>Against your first four full weeks on record ({start[2]} to {start[3]}): {signed(start[1])}, {WORD[start[0]]}. A lasting gain fades from the comparison with the four weeks before; it stays in this one.</p>' if start else ''
+    marked = [w for w in shown if tool_note(weeks[w])]
+    notes = ''.join(f'<li>week from {w}: {html.escape(tool_note(weeks[w]))}</li>' for w in marked)
+    missing = [WORDS[n] for n in JUDGED if not any(n in weeks[w] for w in shown)]
+    tests = ''.join(f'<tr><td>{html.escape(r["day"])}</td><td>{html.escape(r["model"])}</td><td>{html.escape(r["version"])}</td><td>{r["passed"]} of {r["tasks"]}</td>'
+                    f'<td>{number(r["std"] / 1e3)}</td><td>{r["steps"]}</td></tr>' for r in bench)
+    key = ', '.join(f'{ARROW[k]} {WORD[k]}' for k in ('improved', 'regressed', 'up', 'down', 'noise', 'early', 'missing'))
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Weekgauge</title><style>{CSS}</style></head><body><main>
+<h1>Weekgauge</h1><p class="soft">What one prompt sets off in Claude Code, week by week. Your weeks start {conf["week_start_day"].capitalize()} {int(conf["week_start_hour"]):02d}:00.</p>
+{floor_block(floors, changes, clock)}
+<section id="week"><h2>Your latest full week</h2>
+<div class="card"><div class="big">Week from {closed[-1]}: {word}</div><p>{html.escape(why[0].upper() + why[1:])}. {html.escape("Note: " + tool_note(weeks[closed[-1]]) + ", so some of this may come from Claude Code itself.") if tool_note(weeks[closed[-1]]) else ""}</p>{since}</div><div class="charts" style="margin-top:12px">{tiles}</div>
+</section><section id="grid"><h2>Where something changed</h2><p>Each week is compared with the four full weeks before it. A box turns green or red only when the change is bigger than the normal ups and downs. After a change that lasts, the next few weeks show it too, until the four weeks before them include it. {"* = week still running." if running in shown else ""}</p>
+<p class="soft">{key}</p><div class="card">{grid(weeks, shown, conf, running)}</div>
+</section><section id="trend"><h2>Week by week</h2><p>The blue line is the week, and the blue band is how far off it could be. Grey shows where the four full weeks before it were. Dashed lines with a number are changes you recorded. A &#9671; under a week means your mix of models or the version of Claude Code changed.</p>
+<div class="charts">{"".join(chart(weeks, shown, n, conf, changes, clock) for n in CHARTS)}</div>
+</section><section id="changes"><h2>Before and after your own changes</h2><p>The 14 days before each change, next to the 14 days after it. Something else may have caused the difference.</p><div class="card">{before_after_block(items, clock)}</div>
+</section><section id="rest"><h2>Changes in Claude Code itself</h2><div class="card">{f"<ol>{notes}</ol>" if notes else "None seen in these weeks."}</div>
+<h2>Fixed test jobs</h2><div class="card">{f"<table><thead><tr><th>day</th><th>model</th><th>version</th><th>passed</th><th>standard tokens, thousands</th><th>steps</th></tr></thead><tbody>{tests}</tbody></table>" if tests else "Not available: never run. See weekgauge bench."}</div>
+<h2>Not available here</h2><div class="card">{html.escape("; ".join(missing)) or "Every figure is available."}</div></section>
+</main><div id="tip"></div><script>{JS}</script></body></html>'''

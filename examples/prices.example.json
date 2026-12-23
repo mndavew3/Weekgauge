@@ -1,0 +1,4 @@
+{
+  "_note": "Dollars per million tokens. These numbers are placeholders, not real prices. Copy this file to prices.json in your data folder and fill in the published prices of the models you use.",
+  "model-id-as-it-appears-in-your-records": {"input": 1.0, "cache_write": 1.25, "cache_write_1h": 2.0, "cache_read": 0.1, "output": 5.0}
+}
