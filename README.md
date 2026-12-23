@@ -172,4 +172,4 @@ To run the tests, which use made-up records only:
 
 ## License
 
-To be chosen. See [LICENSE](LICENSE). Until then, you don't have permission to copy or share this.
+MIT. You can use, change and share it, as long as you keep the copyright line. See [LICENSE](LICENSE).
