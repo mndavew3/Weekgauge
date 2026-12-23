@@ -165,6 +165,8 @@ The demo uses made-up records with two changes hidden in them: an improvement fr
 
 ## Use it on your own records
 
+Good to know first: a week needs 50 prompts, with at least 5 of each usual length, before a page can be built. The options --records and --data go before the command. Where a page says weekgauge floor, bench or change, run python3 -m weekgauge with that word. In the floor and parts tables, steps counts main-chat steps only. The plain figure beside Setup is not the plain of the score, which has only five file tools.
+
     python3 -m weekgauge init --week-start monday --hour 0
     python3 -m weekgauge update --page
 
@@ -190,7 +192,7 @@ Four more commands are optional. They run your own `claude` command, so **they u
 | `bench run --model MODEL` | Runs the same six small jobs each time and checks the answers. |
 | `score --model MODEL` | Runs three jobs with your setup and with plain Claude Code, and gives the Weekgauge Score. `score` alone shows the stored score and uses no tokens. |
 
-**What they can cost.** The code sets no limit in tokens. It does give every call a spending stop of 1 US dollar (`--max-budget-usd 1`), which Claude Code counts at API prices, so a call can end a little above it. On a subscription the calls use your usage limit.
+**What they can cost.** The code sets no limit in tokens. It does give every call a spending stop of 1 US dollar (3 dollars for each chat of score) (`--max-budget-usd 1`), which Claude Code counts at API prices, so a call can end a little above it. On a subscription the calls use your usage limit.
 
 | Command | Calls | What is sent or read | Spending stops added up |
 |---|---|---|---|
