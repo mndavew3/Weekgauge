@@ -25,6 +25,7 @@ svg{display:block;width:100%;height:auto;overflow:visible}svg text{fill:var(--so
 .hit{fill:transparent}.hit:hover{fill:var(--line);fill-opacity:.08}#tip{position:fixed;display:none;background:var(--ink);color:var(--page);padding:6px 9px;border-radius:6px;font-size:12px;white-space:pre-line;pointer-events:none;max-width:320px;z-index:9}
 .chip{font-size:12px;padding:1px 6px;border-radius:4px}.chip.improved{color:var(--good)}.chip.regressed{color:var(--bad)}
 ol{margin:6px 0;padding-left:24px}
+.numbers{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}.huge{font-size:34px;font-weight:700;line-height:1.2}.numbers p{margin:6px 0 0}a{color:var(--line)}
 '''
 JS = '''const tip=document.getElementById('tip');document.querySelectorAll('[data-tip]').forEach(e=>{e.addEventListener('pointermove',v=>{tip.textContent=e.dataset.tip;
 tip.style.display='block';tip.style.left=Math.min(v.clientX+14,innerWidth-tip.offsetWidth-8)+'px';tip.style.top=Math.min(v.clientY+14,innerHeight-tip.offsetHeight-8)+'px'});
@@ -42,7 +43,7 @@ def signed(p):
 def grid(weeks, shown, conf, running):
     head = ''.join(f'<th>{w[5:]}{"*" if w == running else ""}</th>' for w in shown)
     body = ''
-    for name in JUDGED:
+    for name in JUDGED + (('card_redos',) if any('card_redos' in weeks[w] for w in shown) else ()):
         if not any(name in weeks[w] for w in shown):
             body += f'<tr><th class="m">{html.escape(WORDS[name])}</th><td colspan="{len(shown)}"><small>{ARROW["missing"]} {WORD["missing"]}</small></td></tr>'
             continue
@@ -200,7 +201,48 @@ def floor_block(floors, changes, clock):
 <div class="card"><table><thead><tr><th>folder</th><th>floor, thousands</th><th>prompts</th><th>typical prompt, thousands of standard tokens</th><th>steps in it</th><th>thousands per step</th><th>corrections per 100 messages</th></tr></thead><tbody>{rows}</tbody></table></div></section>'''
 
 
-def build(weeks, conf, clock, changes, items, bench, running, count, floors):
+# what the two ways of comparing are called in the weekly scorecard
+SAID = {'improved': 'better', 'regressed': 'worse', 'noise': 'no real change', 'early': 'no comparison yet', 'missing': 'not available'}
+
+
+def number_card(title, pair, of, explain):
+    value = thousands(pair[0]) if pair else 'not available'
+    count = f'The typical value over {pair[1]:,} {of} in the last 28 days of records. ' if pair else ''
+    return f'<div class="card"><h3>{title}</h3><div class="huge">{value}</div><p class="soft">{count}{explain} Lower is better.</p></div>'
+
+
+def area_card(row):
+    show = (lambda v: thousands(v * 1e3)) if row['tokens'] else number
+    then, how, percent = row['last']
+    usual, against, moved = row['usual']
+    value = show(row['now']) if row['now'] is not None else 'not available'
+    before = f'The week before: {show(then)}. ' if then is not None else 'No figure for the week before. '
+    four = f'Four weeks before: {show(usual)}, {SAID.get(against, against)}{" " + signed(moved) if against in ("improved", "regressed") else ""}.' if usual is not None else f'Against the four weeks before: {SAID.get(against, against)}.'
+    return (f'<div class="card"><h3>{row["title"]}</h3><div class="huge">{value}</div><div class="soft">{html.escape(row["unit"])}</div>'
+            f'<p><span class="chip {how}"><b>{ARROW[how]} {SAID[how]} {signed(percent) if how in ("improved", "regressed") else ""}</b></span> against the week before</p>'
+            f'<p class="soft">{before}{four}<br>Detail: <a href="#{row["section"]}">{html.escape(row["heading"])}</a></p><p>{html.escape(row["lowers"])}</p></div>')
+
+
+def top_blocks(numbers, card):
+    """What comes before everything else: the numbers to compare with other people, then your own week."""
+    out = ''
+    if numbers:
+        out += ('<section id="compare"><h2>Compare</h2><p>Same definition for everybody, not adjusted for difficulty, '
+                'though the kind of work you do still moves them.</p><div class="numbers">'
+                + number_card('Setup', numbers['setup'], 'new chats', 'Tokens read on the first step of a new chat.')
+                + number_card('Weight per step', numbers['weight'], 'model calls', 'Tokens read per model call.')
+                + '</div></section>')
+    if card:
+        note = f' Note: {html.escape(card["note"])}, so some of this may come from Claude Code itself.' if card['note'] else ''
+        worse = card['worse']
+        start = (f'Got worse: {", ".join(worse)}. Start with {worse[0]}: what lowers it is at the bottom of its box.' if worse
+                 else 'No area got clearly worse, against the week before or against the four weeks before.')
+        out += (f'<section id="yours"><h2>Your week</h2><p><b>{start}</b></p><p>The week from {card["week"]}, the latest full one. Better or worse appears only when the two ranges do not overlap. '
+                f'Trips holds your mix of short and long prompts the same.{note}</p><div class="numbers">{"".join(map(area_card, card["rows"]))}</div></section>')
+    return out
+
+
+def build(weeks, conf, clock, changes, items, bench, running, count, floors, numbers=None, card=None):
     full = [w for w in sorted(weeks) if 'typical_prompt' in weeks[w]]
     shown = full[-count:]
     if not shown:
@@ -220,6 +262,7 @@ def build(weeks, conf, clock, changes, items, bench, running, count, floors):
     key = ', '.join(f'{ARROW[k]} {WORD[k]}' for k in ('improved', 'regressed', 'up', 'down', 'noise', 'early', 'missing'))
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Weekgauge</title><style>{CSS}</style></head><body><main>
 <h1>Weekgauge</h1><p class="soft">What one prompt sets off in Claude Code, week by week. Your weeks start {conf["week_start_day"].capitalize()} {int(conf["week_start_hour"]):02d}:00.</p>
+{top_blocks(numbers, card)}
 {floor_block(floors, changes, clock)}
 <section id="week"><h2>Your latest full week</h2>
 <div class="card"><div class="big">Week from {closed[-1]}: {word}</div><p>{html.escape(why[0].upper() + why[1:])}. {html.escape("Note: " + tool_note(weeks[closed[-1]]) + ", so some of this may come from Claude Code itself.") if tool_note(weeks[closed[-1]]) else ""}</p>{since}</div><div class="charts" style="margin-top:12px">{tiles}</div>

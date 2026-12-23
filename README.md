@@ -8,6 +8,60 @@ At Lulhaven, we invest in making Claude Code as efficient as possible. But how d
 
 Weekgauge reads the records Claude Code already keeps on your computer and shows you, week by week.
 
+## Numbers you can compare
+
+The top of the page has two numbers. Each has the same definition for everybody. Neither is adjusted for how hard your prompts were, and the kind of work you do still moves them.
+
+| Number | What it is | Better |
+|---|---|---|
+| **Setup** | Tokens read on the first step of a new chat. | lower |
+| **Weight per step** | Tokens read per model call. | lower |
+
+Both come from your records and cost nothing to get. Before you set your number next to someone else's, read [how each number is computed](#how-the-numbers-are-computed).
+
+A third number, a score from identical jobs run with and without your setup, is still being tested.
+
+## Your weekly scorecard
+
+Under the two numbers, four boxes show your latest full week in four areas. Each one says better, worse or no real change, against the week before and against the four full weeks before. It also names the part of the page with more detail, and the line above the boxes names what got worse.
+
+| Area | What is counted | What lowers it |
+|---|---|---|
+| **Setup** | Tokens read on the first step of a new chat. | Shorter CLAUDE.md and rules files; fewer skills, plugins and MCP servers. |
+| **Trips** | Steps in a typical prompt. | Saying which files you mean and what you want back. |
+| **Weight per step** | Tokens read per model call. | Starting a new chat or compacting sooner; keeping large files and long output out of the chat. |
+| **Redos** | How often you interrupted Claude, per 100 prompts. | Saying what a finished result looks like first; agreeing on a plan for anything large. |
+
+![The two blocks at the top of the page, from one PC](docs/numbers.png)
+
+Interruptions are only a part of the times you had to put Claude right. If you keep your own note of corrections in an SQLite database, the Redos box can use that instead. Add this to `config.json`; the query returns a time, a number of corrections and a number of messages, and a time with no zone is read as UTC:
+
+    "redos": {"sqlite": "~/notes.db", "query": "SELECT sent_at, was_correction, 1 FROM messages"}
+
+The query stays in your own settings file. A page made with `--share` shows only the numbers it gave.
+
+## How the numbers are computed
+
+This is the first version. Nobody else has checked these definitions yet.
+
+**Tokens read** is everything Claude takes in on one call: new input, input saved to the cache and input read from the cache, each token counted once. What Claude writes back isn't counted. These are not the standard tokens used further down the page.
+
+**Setup** is the typical number of tokens read on the first step, over the new chats you typed in. Your first message is part of it.
+
+**Weight per step** is the typical number of tokens read on one model call, over every call in the chats you typed in and in their helpers.
+
+**Typical** means the geometric mean here: a few very large values move it less than they would move a plain average.
+
+**Which days.** "Compare" uses the last 28 days of records. "Your week" uses the same two definitions on one week at a time: the latest full week, the week before it, and the four full weeks before it. A week needs five new chats before its setup is called better or worse. Better or worse appears only when the ranges of the two figures do not overlap. Trips is the steps of a typical prompt, with the mix of short and long prompts held the same.
+
+**When two people's numbers are not comparable**
+
+- **Either number:** when they use different models or different versions of Claude Code. Both change what gets loaded, and the model decides how much room a chat has.
+- **Either number:** when they do very different kinds of work, such as short questions in one case and long jobs on large files in the other.
+- **Setup:** when one mostly starts Claude in a folder with large rules files or many tools and the other doesn't, or when one often pastes long text into the first message.
+- **Weight per step:** when one lets chats grow long and the other starts new ones often, or one hands much more work to helpers. That is a real difference in habit, but it also follows from the kind of work.
+- **Trips and Redos** are for comparing you with yourself, not with other people.
+
 ## Real results from one PC
 
 These pictures come from one of our PCs. They were made with `--share`, which leaves out every name, so folders show up as "project A", "project B" and so on. Your numbers will be different.
@@ -142,6 +196,7 @@ Everything here is optional. The settings are in `config.json` in the `.weekgaug
 | `weights` | What each kind of token counts for. |
 | `stretch` | How much wider to make every range. `check` works out the right number for you. |
 | `sources` | Your own notes about changes and corrections, if you keep them. |
+| `redos` | Your own query for corrections, for the Redos box. See "Your weekly scorecard". |
 
 **If you keep your own notes.** Claude Code's records don't say what you changed or which messages were corrections. If you have that in an SQLite database or a CSV file, you can tell Weekgauge where it is. See
 [the database example](examples/config-with-database.json) and [the CSV example](examples/config-with-csv.json). Without it, those figures say "not available". Weekgauge won't guess.

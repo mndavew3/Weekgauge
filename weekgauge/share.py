@@ -5,7 +5,7 @@ that are written in this program. Whatever is not on the list never gets in, so 
 import re
 
 from .floor import STEPS
-from .measure import JUDGED, PARTS, TOTALS, tool_changes
+from .measure import CARD, JUDGED, PARTS, TOTALS, tool_changes
 
 MODEL = re.compile(r'claude-(?:\d{1,2}-){0,2}(?:opus|sonnet|haiku|fable)(?:-\d{1,2}){0,2}(?:-\d{8})?')
 VERSION = re.compile(r'\d{1,4}\.\d{1,4}\.\d{1,5}')
@@ -31,7 +31,7 @@ def weeks(given):
     for week in sorted(given):
         if not re.fullmatch(r'\d{4}-\d\d-\d\d', week):
             continue
-        m = out[week] = {k: figures(v) for k, v in given[week].items() if k in JUDGED or k in TOTALS}
+        m = out[week] = {k: figures(v) for k, v in given[week].items() if k in JUDGED or k in TOTALS or k in CARD}
         for k, v in given[week].items():
             kind, _, name = k.partition(':')
             if kind in ('model', 'version') and name:
@@ -68,6 +68,12 @@ def floors(given):
                         figures={k: (tuple(map(float, v)), what) for k, (v, what) in f['figures'].items() if k in JUDGED and what in STATES},
                         parts=[dict(part=p['part'] if p['part'] in PART_NAMES else 'another part', tokens=float(p['tokens']), how='measured' if p['how'] == 'measured' else 'estimated') for p in f['parts']]))
     return dict(folders=out, first=float(given['first']), last=float(given['last']))
+
+
+def numbers(given):
+    """The "Compare" block: figures and counts, and nothing else."""
+    pair = lambda p: (float(p[0]), int(p[1])) if p else None
+    return dict(setup=pair(given['setup']), weight=pair(given['weight']))
 
 
 def bench(given):

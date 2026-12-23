@@ -13,7 +13,7 @@ import statistics
 import time
 from pathlib import Path
 
-from .config import Clock, Trouble, source
+from .config import Clock, Trouble, redo_rows, source
 
 VERSION = 'weekgauge 1'     # raise the number when a definition changes: weeks are then worked out again where records still exist
 KINDS = ('input', 'cache_write', 'cache_write_1h', 'cache_read', 'output')
@@ -55,9 +55,16 @@ TOTALS = {
     'big_job_share': '% of prompt cost in the most expensive 5% of prompts', 'tokens_raw': 'raw tokens, millions', 'tokens_standard': 'standard tokens, millions', 'cost_usd': 'dollars at your price list',
     'records': 'steps + prompts on record', 'model_shift': 'points of tokens on other models than the week before',
     'version_changed': 'main Claude Code version differs from the week before (1 = yes)',
+    'card_setup_few': 'setup: tokens read on the first step of a new chat, thousands, from too few chats to judge',
 }
-WORDS = {**{k: v[0] for k, v in TYPICAL.items()}, **{k: v[0] for k, v in RATIOS.items()}, **TOTALS}
-BETTER = {**{k: v[1] for k, v in TYPICAL.items()}, **{k: v[1] for k, v in RATIOS.items()}}
+# the figures only the weekly scorecard needs
+CARD = {
+    'card_setup': ('setup: tokens read on the first step of a new chat, thousands', 'low'),
+    'card_weight': ('weight per step: tokens read per model call, thousands', 'low'),
+    'card_redos': ('corrections per 100 messages, from your own query', 'low'),
+}
+WORDS = {**{k: v[0] for k, v in TYPICAL.items()}, **{k: v[0] for k, v in RATIOS.items()}, **{k: v[0] for k, v in CARD.items()}, **TOTALS}
+BETTER = {**{k: v[1] for k, v in TYPICAL.items()}, **{k: v[1] for k, v in RATIOS.items()}, **{k: v[1] for k, v in CARD.items()}}
 JUDGED = tuple(TYPICAL) + tuple(RATIOS)
 
 
@@ -351,6 +358,7 @@ CREATE TABLE IF NOT EXISTS own_change (id INTEGER PRIMARY KEY, at REAL, label TE
 CREATE TABLE IF NOT EXISTS grade (key TEXT PRIMARY KEY, grade INTEGER, model TEXT, at REAL);
 CREATE TABLE IF NOT EXISTS bench (run TEXT, at REAL, model TEXT, version TEXT, task TEXT, passed INTEGER, tokens REAL, std REAL, steps INTEGER, usd REAL);
 CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS step_read (key TEXT PRIMARY KEY, at REAL, read INTEGER);
 '''
 
 
@@ -396,13 +404,25 @@ def graded(rows, grades, db, stretch):
     return typical(have, mix, stretch) if have and mix else None
 
 
+def reads_of(chats):
+    """[(key, time, tokens read, chat)] for every step of the chats you typed in and their helpers. A copy of a step counts once."""
+    typed, out = {c['chat'] for c in chats if not c['helper'] and c['typed']}, {}
+    for c in chats:
+        if c['chat'] in typed:
+            for mid, call in c['calls'].items():
+                read = sum(call['use'][k] for k in FIELDS[:3])
+                if read:
+                    out.setdefault(mid, (key_of('step', mid), call['t'], read, c['chat']))
+    return list(out.values())
+
+
 def compute(db, folder, records, conf):
     clock, prices = Clock(conf), price_list(folder)
     chats = read_all(records, conf)
     cells, prompts, minutes = gather(chats, conf, clock, prices)
     mine = [c for c in chats if c['typed'] and not c['helper']]
     folders = {c['chat']: c['folder'] for c in mine}
-    extra = dict(labels=[], floors=[(key_of(c['chat'], t), t, c['folder'], kind, n) for c in mine for t, kind, n in c['floors'] if n],
+    extra = dict(labels=[], reads=reads_of(chats), floors=[(key_of(c['chat'], t), t, c['folder'], kind, n) for c in mine for t, kind, n in c['floors'] if n],
                  parts=[(key_of(c['chat'], c['first']), c['first'], c['folder'], k, n) for c in mine for k, n in c['parts'].items()])
     with_chat = bool(conf['sources'].get('message_labels', {}).get('session'))
     labels = source(conf, 'message_labels', ('time', 'label') + (('session',) if with_chat else ()))
@@ -420,6 +440,22 @@ def compute(db, folder, records, conf):
             if with_chat and r['session'] in folders:
                 extra['labels'].append((clock.week(t), t, folders[r['session']], int(wrong)))
     mix, stretch = the_mix(db, conf, prompts), conf['stretch']
+    redos = collections.defaultdict(lambda: collections.defaultdict(collections.Counter))
+    for at, wrong, total in redo_rows(conf) or []:
+        try:
+            t = clock.parse(at, 'utc')
+            x = redos[clock.week(t)][clock.day(t)]
+            x['corrected'] += wrong or 0
+            x['messages'] += total or 0
+        except (ValueError, TypeError, OverflowError):
+            continue
+    starts = collections.defaultdict(list)    # what a new chat of yours read on its first step
+    for _, t, _, kind, n in extra['floors']:
+        if kind == 'new chat':
+            starts[clock.week(t)].append((clock.day(t), 0, n / 1e3))
+    steps = collections.defaultdict(list)     # what each model call read
+    for _, t, n, chat in extra['reads']:
+        steps[clock.week(t)].append((chat, 0, n / 1e3))
     grades = dict(db.execute('SELECT key, grade FROM grade'))
     out, before = {}, None
     for week in sorted(cells):
@@ -449,6 +485,11 @@ def compute(db, folder, records, conf):
             found[name] = typical([(p['chat'], group_of(p['words']), value(p)) for p in rows], mix, stretch)
         found['minutes_to_answer'] = typical(minutes[week], [1], stretch)
         found['graded_prompt'] = graded(rows, grades, db, stretch)
+        found['card_setup'] = typical(starts[week], [1], stretch)
+        if not found['card_setup'] and starts[week]:      # one to four new chats: worth showing, not worth judging
+            m['card_setup_few'] = (statistics.geometric_mean(n for _, _, n in starts[week]), None, None, len(starts[week]), '')
+        found['card_weight'] = typical(steps[week], [1], stretch)
+        found['card_redos'] = ratio(list(redos[week].values()), 'corrected', 'messages', 100, True, stretch) if week in redos else None
         dear = sorted((p['std'] for p in rows), reverse=True)
         big = max(round(len(dear) / 20), 1)
         m['big_job_share'] = (100 * sum(dear[:big]) / sum(dear), None, None, big, '') if sum(dear) else (0, None, None, big, '')
@@ -494,6 +535,7 @@ def store(db, conf, weeks, prompts, extra):
         db.executemany('INSERT INTO message_label VALUES (?,?,?,?)', [r for r in extra['labels'] if r[0] == week])
     db.executemany('INSERT OR REPLACE INTO floor VALUES (?,?,?,?,?)', extra['floors'])
     db.executemany('INSERT OR REPLACE INTO part VALUES (?,?,?,?,?)', extra['parts'])
+    db.executemany('INSERT OR REPLACE INTO step_read VALUES (?,?,?)', [r[:3] for r in extra['reads']])
     db.commit()
     return done
 

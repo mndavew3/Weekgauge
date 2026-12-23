@@ -19,6 +19,7 @@ DEFAULTS = {
     'mix': None,                # None = learned once from your own prompts, then frozen
     'weights': {'input': 1, 'cache_write': 1.25, 'cache_write_1h': 2, 'cache_read': 0.1, 'output': 5},
     'sources': {},              # optional: "changes" and "message_labels", see examples/
+    'redos': None,              # optional: {"sqlite": path, "query": "SELECT time, corrections, messages ..."} for the weekly scorecard
 }
 
 
@@ -101,6 +102,29 @@ class Clock:
 
 def quoted(name):
     return '"' + str(name).replace('"', '""') + '"'
+
+
+def redo_rows(conf):
+    """Rows of (time, corrections, messages) from your own query, or None when it is not set up or cannot run. Read only."""
+    s = conf['redos']
+    if not s:
+        return None
+    if not (isinstance(s, dict) and s.get('sqlite') and s.get('query')):
+        raise Trouble('"redos" needs "sqlite" (a database file) and "query" (returning time, corrections, messages)')
+    path = Path(s['sqlite']).expanduser()
+    if not path.exists():
+        print(f'note: redos: {path} does not exist; interruptions are shown instead')
+        return None
+    try:
+        db = sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=30)
+        rows = db.execute(s['query']).fetchall()
+        db.close()
+        if rows and len(rows[0]) != 3:
+            raise sqlite3.Error('the query must return three columns: time, corrections, messages')
+    except (sqlite3.Error, sqlite3.Warning) as e:
+        print(f'note: redos could not be read ({e}); interruptions are shown instead')
+        return None
+    return rows
 
 
 def source(conf, name, needed):

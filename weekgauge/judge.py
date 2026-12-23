@@ -18,7 +18,7 @@ def is_full(m, conf):
 def together(values, name):
     """Several weeks as one figure with its range."""
     n = len(values)
-    if name in TYPICAL:
+    if name in TYPICAL or name in ('card_setup', 'card_weight'):
         centre = statistics.fmean(math.log(v[0]) for v in values)
         half = math.sqrt(sum((math.log(v[2] / v[1]) / 2) ** 2 for v in values)) / n
         return math.exp(centre), math.exp(centre - half), math.exp(centre + half)

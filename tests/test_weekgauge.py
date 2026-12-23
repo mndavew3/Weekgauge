@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import sqlite3
+import statistics
 import sys
 import tempfile
 import unittest
@@ -11,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from weekgauge import bench, demo, floor, grade, judge, measure, share     # noqa: E402
+from weekgauge import bench, card, demo, floor, grade, judge, measure, share     # noqa: E402
 from weekgauge.__main__ import main                          # noqa: E402
 from weekgauge.config import DEFAULTS, Clock, Trouble, load, records_folder, source     # noqa: E402
 
@@ -130,7 +131,7 @@ class Planted(unittest.TestCase):
         run('--data', copy, 'export', copy / 'out.csv', '--share')
         text = (copy / 'weekgauge-share.html').read_text(encoding='utf-8')
         said = run('--data', copy, 'weeks', '--share') + run('--data', copy, 'week', week, '--share') + (copy / 'out.csv').read_text(encoding='utf-8')
-        for private in ('SECRET', 'shop', 'notes', '/users', 'demo-model'):
+        for private in ('SECRET', 'shop', 'notes', '/users', 'demo-model'):     # both new blocks are in this page
             self.assertNotIn(private, text + said)
         for public in ('project A', 'project B', 'change 1', 'another model', 'another part'):
             self.assertIn(public, text)
@@ -196,6 +197,49 @@ class NothingPlanted(unittest.TestCase):
                     called += what not in ('early', 'missing', 'noise')
         self.assertGreater(judged, 200)
         self.assertLess(called / judged, 0.03)
+
+
+class Numbers(unittest.TestCase):
+    def test_scorecard_uses_your_own_query_when_there_is_one(self):
+        with tempfile.TemporaryDirectory() as d:
+            top = Path(d).resolve() / 'demo'
+            run('demo', top)
+            data = top / 'data'
+            run('--data', data, 'update')
+            conf = load(data)
+            db = measure.connect(data)
+            weeks = measure.load(db)
+            got = card.scorecard(weeks, conf, None)
+            self.assertEqual([r['title'] for r in got['rows']], ['Setup', 'Trips', 'Weight per step', 'Redos'])
+            self.assertEqual(got['rows'][3]['unit'], 'interruptions per 100 prompts')
+            worse = card.scorecard({w: weeks[w] for w in sorted(weeks)[:demo.WORSE_FROM + 1]}, conf, None)['worse']
+            self.assertIn('Trips', worse)
+            week = got['week']
+            thin = {**weeks, week: {**{k: v for k, v in weeks[week].items() if k != 'card_setup'}, 'card_setup_few': (21.0, None, None, 3, '')}}
+            setup = card.scorecard(thin, conf, None)['rows'][0]
+            self.assertEqual((setup['now'], setup['last'][1], setup['usual'][1]), (21.0, 'early', 'early'))
+            self.assertIn('from only 3', setup['unit'])
+            # "Compare" and "Your week" give one quantity one definition: over the same span they give the same figure
+            since = db.execute('SELECT MAX(at) FROM prompt').fetchone()[0] - floor.RECENT
+            reads = [n for n, in db.execute('SELECT read FROM step_read WHERE at > ?', (since,))]
+            self.assertAlmostEqual(card.numbers(db)['weight'][0], statistics.geometric_mean(reads))
+            clock = Clock(conf)
+            in_week = [n / 1e3 for t, n in db.execute('SELECT at, read FROM step_read') if clock.week(t) == week]
+            self.assertAlmostEqual(weeks[week]['card_weight'][0], statistics.geometric_mean(in_week))
+            self.assertGreater(card.numbers(db)['setup'][1], 0)
+            mine = sqlite3.connect(top / 'mine.db')
+            mine.execute('CREATE TABLE said (at TEXT, wrong INTEGER)')
+            mine.executemany('INSERT INTO said VALUES (?,?)', [(w + ' 12:00:00', n == 0) for w in weeks for n in range(20)])
+            mine.commit()
+            mine.close()
+            given = json.loads((data / 'config.json').read_text(encoding='utf-8'))
+            given['redos'] = dict(sqlite=str(top / 'mine.db'), query='SELECT at, wrong, 1 FROM said')
+            (data / 'config.json').write_text(json.dumps(given), encoding='utf-8')
+            run('--data', data, 'update', '--page')
+            row = card.scorecard(measure.load(db), conf, None)['rows'][3]
+            db.close()
+            self.assertEqual((row['unit'], round(row['now'])), ('corrections per 100 messages, from your own query', 5))
+            self.assertNotIn('mine.db', (data / 'weekgauge.html').read_text(encoding='utf-8'))
 
 
 class Records(unittest.TestCase):

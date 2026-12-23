@@ -9,7 +9,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-from . import bench, demo, floor, grade, judge, page, share
+from . import bench, card, demo, floor, grade, judge, page, share
 from .config import DAYS, DEFAULTS, Clock, Trouble, data_folder, load as load_config, records_folder
 from .measure import JUDGED, TOTALS, WORDS, Z90, changes_of, compute, connect, group_of, load, setting, store, typical
 
@@ -186,9 +186,10 @@ def main():
         changes = changes_of(db, conf, clock)
         items = judge.before_after(db, conf, changes, mix) if mix else []
         tests, floors = bench.runs(db, clock), floor.gathered(db, conf, clock, mix)
+        numbers = card.numbers(db)
         if shared:
-            changes, items, tests, floors = share.changes(changes), share.before_after(items), share.bench(tests), share.floors(floors)
-        text = page.build(weeks, conf, clock, changes, items, tests, running, getattr(args, 'weeks', 12), floors)
+            changes, items, tests, floors, numbers = share.changes(changes), share.before_after(items), share.bench(tests), share.floors(floors), share.numbers(numbers)
+        text = page.build(weeks, conf, clock, changes, items, tests, running, getattr(args, 'weeks', 12), floors, numbers, card.scorecard(weeks, conf, running))
         if not text:
             raise Trouble('no week has enough prompts for figures yet')
         out = Path(getattr(args, 'out', None) or folder / ('weekgauge-share.html' if shared else 'weekgauge.html')).resolve()
