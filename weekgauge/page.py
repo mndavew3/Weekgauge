@@ -139,7 +139,7 @@ def before_after_block(items, clock):
         else:
             rows += '<td colspan="4">not available: too few prompts in the 14 days before or after</td>'
         rows += f'<td>{html.escape("; ".join(item["others"])) or "none"}</td></tr>'
-    return ('<table><thead><tr><th>change</th><th>typical prompt, thousands of standard tokens</th><th>typical prompt</th><th>steps</th><th>tokens per step</th>'
+    return ('<table><thead><tr><th>change</th><th>typical prompt, thousands of standard tokens</th><th>typical prompt</th><th>steps</th><th>cost per step</th>'
             f'<th>other changes within 14 days</th></tr></thead><tbody>{rows}</tbody></table>')
 
 
@@ -175,8 +175,14 @@ def floor_block(floors, changes, clock):
         if not f['points']:
             continue
         what, percent, old, new = f['moved']
-        said = f'{thousands(new)} tokens' + (f', {signed(percent)} against the 28 days before ({thousands(old)})' if old else '')
-        cards += (f'<div class="card"><h3>{html.escape(f["name"])}</h3><p><b>{said}</b> <span class="chip {what}">{ARROW[what]} {WORD[what]}</span><br><span class="soft">{f["kind"]}, last 28 days</span></p>'
+        said = f'{thousands(new)} tokens'
+        if old and what == 'early':      # too few reads to judge, so no percentage is shown
+            said += f' (28 days before: {thousands(old)})'
+        elif old:
+            said += f', {signed(percent)} against the 28 days before ({thousands(old)})'
+        read = ('Read right after a compaction, last 28 days. Not the Setup number.' if f['kind'] == 'after compaction'
+                else 'Read at the start of new chats in this folder, last 28 days.')
+        cards += (f'<div class="card"><h3>{html.escape(f["name"])}</h3><p><b>{said}</b> <span class="chip {what}">{ARROW[what]} {WORD[what]}</span><br><span class="soft">{read}</span></p>'
                   + floor_chart(f, floors['first'], floors['last'], changes, clock) + '</div>')
     legend = '<p class="soft"><span style="color:var(--line)">&#9679;</span> right after a compaction (when Claude shortens a long chat) &nbsp; <span style="color:var(--other)">&#9679;</span> start of a new chat &nbsp; line: the middle value of each week. Dashed lines are changes you recorded. In thousands of tokens.</p>'
     parts = ''
@@ -193,22 +199,47 @@ def floor_block(floors, changes, clock):
             cells += f'<td class="{what}">' + (f'<b>{number(v[0])}</b> <i>({number(v[1])} to {number(v[2])})</i>' if v else '') + f'<small>{ARROW[what]} {word}</small></td>'
         rows += f'<tr><th class="m">{html.escape(f["name"])}</th><td><b>{number(f["moved"][3] / 1e3) if f["points"] else "-"}</b></td><td>{f["prompts"]:,}</td>{cells}</tr>'
     none = '<div class="card">Not available: no chats with a compaction or a first step on record.</div>'
-    return f'''<section id="floor"><h2>1. Your floor, and how you changed it</h2><p>Before Claude does any work it reads its own instructions, your rules files, its memory, and the lists of tools and skills. That is the floor. Claude reads all of it again at every step. There is one card for each folder you start Claude Code in.</p>{legend}
+    return f'''<section id="floor"><h2>1. Your floor, and how you changed it</h2><p>Before Claude does any work it reads its own instructions, your rules files, its memory, and the lists of tools and skills. That is the floor. Claude reads all of it again at every step. There is one card for each folder you start Claude Code in.</p><p>A card goes by the reads right after a compaction when it has at least three of them in 28 days, and by new chats otherwise. Setup, at the top of the page, counts only the first step of a new chat, so a card read after compaction is a different number and is usually larger.</p>{legend}
 <div class="charts">{cards or none}</div>
 </section><section id="parts"><h2>2. What each added part costs at every step</h2><p>You pay for a skill, tool or rule at every step, even when Claude never uses it. The last column multiplies that by the steps you took in the last 28 days. {PARTS_NOTE}</p>
-<div class="card">{f"<table><thead><tr><th>folder</th><th>part</th><th>thousands of tokens per step</th><th>how we know</th><th>steps in 28 days</th><th>read again in 28 days, millions of tokens</th></tr></thead><tbody>{parts}</tbody></table>" if parts else "Not available: these records do not say what was loaded. The optional command weekgauge floor measures it."}</div>
-</section><section id="folders"><h2>3. Folder against folder</h2><p>Each folder you start Claude Code in has its own rules, memory and tools. This compares each one with all the others together, over the last 28 days. The work differs too, so treat a gap as a reason to take a look.</p>
-<div class="card"><table><thead><tr><th>folder</th><th>floor, thousands</th><th>prompts</th><th>typical prompt, thousands of standard tokens</th><th>steps in it</th><th>thousands per step</th><th>corrections per 100 messages</th></tr></thead><tbody>{rows}</tbody></table></div></section>'''
+<div class="card">{f"<table><thead><tr><th>folder</th><th>part</th><th>size of the part, thousands of tokens</th><th>how we know</th><th>steps in 28 days</th><th>read again in 28 days, millions of tokens</th></tr></thead><tbody>{parts}</tbody></table>" if parts else "Not available: these records do not say what was loaded. The optional command weekgauge floor measures it."}</div>
+</section><section id="folders"><h2>3. Folder against folder</h2><p>Each folder you start Claude Code in has its own rules, memory and tools. This compares each one with all the others together, over the last 28 days. The work differs too, so treat a gap as a reason to take a look. The floor is read as on that folder's card, so it is not the Setup number. Cost per step is in thousands of standard tokens.</p>
+<div class="card"><table><thead><tr><th>folder</th><th>floor, thousands</th><th>prompts</th><th>typical prompt, thousands of standard tokens</th><th>steps in it</th><th>cost per step</th><th>labelled corrections per 100</th></tr></thead><tbody>{rows}</tbody></table></div></section>'''
 
 
 # what the two ways of comparing are called in the weekly scorecard
 SAID = {'improved': 'better', 'regressed': 'worse', 'noise': 'no real change', 'early': 'no comparison yet', 'missing': 'not available'}
 
 
-def number_card(title, pair, of, explain):
+def number_card(title, pair, of, explain, ranged=None, beside='', after=''):
     value = thousands(pair[0]) if pair else 'not available'
     count = f'The typical value over {pair[1]:,} {of} in the last 28 days of records. ' if pair else ''
-    return f'<div class="card"><h3>{title}</h3><div class="huge">{value}</div><p class="soft">{count}{explain} Lower is better.</p></div>'
+    likely = f' Likely range: {thousands(ranged[0])} to {thousands(ranged[1])}.' if ranged else ''
+    return f'<div class="card"><h3>{title}</h3><div class="huge">{value}{beside}</div><p class="soft">{count}{explain} Lower is better.{likely}</p>{after}</div>'
+
+
+def reference(plain, clock):
+    """What stands beside Setup: plain Claude Code's first step where "floor" has measured it, else how to get it."""
+    if not plain:
+        return '', ('<p class="soft">No reference yet. To get one, run <code>python3 -m weekgauge floor --model MODEL</code>: it measures what plain Claude Code reads '
+                    'on its first step. It uses your tokens (12 short runs).</p>')
+    return (f' <span class="soft" style="font-size:20px">plain: {thousands(plain["tokens"])}</span>',
+            f'<p class="soft">Plain is Claude Code with its own instructions, tools and skills and nothing of yours, asked a one-word question. Measured {clock.day(plain["at"])} '
+            f'with {html.escape(plain["model"])} by the floor command. Another model or version can read a different amount.</p>')
+
+
+def behind(numbers):
+    """The models and Claude Code versions the two numbers were read from."""
+    models, versions = numbers['models'], numbers['versions']
+    if not models:
+        return '<p>Models and Claude Code versions behind these numbers: not on record yet. Run "update".</p>'
+    calls = sum(models.values())
+    named = ', '.join(f'{html.escape(name)} {100 * n / calls:.0f}%' if 100 * n >= calls else f'{html.escape(name)} under 1%'
+                      for name, n in sorted(models.items(), key=lambda kv: (-kv[1], kv[0])))
+    order = sorted(versions, key=lambda v: [int(x) if x.isdigit() else -1 for x in v.split('.')])
+    public = [v for v in order if v[0].isdigit()] or order
+    spread = public[0] if len(versions) == 1 else f'{public[0]} to {public[-1]} ({len(versions)} versions), most calls on {max(versions, key=versions.get)}'
+    return f'<p>Behind these numbers, by share of model calls: {named}. Claude Code version {html.escape(spread)}.</p>'
 
 
 def area_card(row):
@@ -223,23 +254,48 @@ def area_card(row):
             f'<p class="soft">{before}{four}<br>Detail: <a href="#{row["section"]}">{html.escape(row["heading"])}</a></p><p>{html.escape(row["lowers"])}</p></div>')
 
 
-def top_blocks(numbers, card):
+def top_blocks(numbers, card, clock):
     """What comes before everything else: the numbers to compare with other people, then your own week."""
     out = ''
     if numbers:
+        beside, about = reference(numbers['plain'], clock)
         out += ('<section id="compare"><h2>Compare</h2><p>Same definition for everybody, not adjusted for difficulty, '
-                'though the kind of work you do still moves them.</p><div class="numbers">'
-                + number_card('Setup', numbers['setup'], 'new chats', 'Tokens read on the first step of a new chat.')
-                + number_card('Weight per step', numbers['weight'], 'model calls', 'Tokens read per model call.')
-                + '</div></section>')
+                'though the kind of work you do still moves them. There is no overall rating yet: nothing here says that a number is good.</p><div class="numbers">'
+                + number_card('Setup', numbers['setup'], 'new chats', 'Tokens read on the first step of a new chat.', numbers['ranges'].get('setup'), beside, about)
+                + number_card('Weight per step', numbers['weight'], 'model calls', 'Tokens read per model call.', numbers['ranges'].get('weight'),
+                              after='<p class="soft">There is no reference figure for this number.</p>')
+                + f'</div>{behind(numbers)}</section>')
     if card:
         note = f' Note: {html.escape(card["note"])}, so some of this may come from Claude Code itself.' if card['note'] else ''
         worse = card['worse']
-        start = (f'Got worse: {", ".join(worse)}. Start with {worse[0]}: what lowers it is at the bottom of its box.' if worse
-                 else 'No area got clearly worse, against the week before or against the four weeks before.')
+        start = (f'Of the four areas below, got worse: {", ".join(worse)}. Start with {worse[0]}: what lowers it is at the bottom of its box.' if worse
+                 else 'Of the four areas below, none got clearly worse, against the week before or against the four weeks before.')
         out += (f'<section id="yours"><h2>Your week</h2><p><b>{start}</b></p><p>The week from {card["week"]}, the latest full one. Better or worse appears only when the two ranges do not overlap. '
                 f'Trips holds your mix of short and long prompts the same.{note}</p><div class="numbers">{"".join(map(area_card, card["rows"]))}</div></section>')
     return out
+
+
+def history_block(weeks, shown, conf, changes, clock, running):
+    """Setup and weight per step week by week: the same figures, ranges and rule as the two boxes of those names."""
+    rows = ''
+    for w in shown:
+        cells = ''
+        for name in ('card_setup', 'card_weight'):
+            v, few = weeks[w].get(name), weeks[w].get('card_setup_few') if name == 'card_setup' else None
+            of = 'new chats' if name == 'card_setup' else 'model calls'
+            if v:
+                what, percent = state(weeks, w, name, conf)
+                spread = f'({number(v[1])} to {number(v[2])})' if v[2] - v[1] > 1e-6 * v[0] else '(no range: too little to tell)'
+                cells += (f'<td class="{what}"><b>{thousands(v[0] * 1e3)}</b> <i>{spread}, {v[3]:,.0f} {of}</i>'
+                          f'<small>{ARROW[what]} {SAID[what]} {signed(percent) if what in ("improved", "regressed") else ""}</small></td>')
+            elif few:
+                cells += f'<td><b>{thousands(few[0] * 1e3)}</b> <i>from only {few[3]:.0f} new chat{"s" if few[3] != 1 else ""}</i><small>five are needed to judge</small></td>'
+            else:
+                cells += f'<td><small>{WORD["missing"]}</small></td>'
+        rows += f'<tr><th>{w}{"*" if w == running else ""}</th>{cells}</tr>'
+    charts = ''.join(chart(weeks, shown, n, conf, changes, clock) for n in ('card_setup', 'card_weight'))
+    return (f'<section id="history"><h2>Setup and weight per step, week by week</h2><p>The same two definitions as the boxes above, one week at a time. Better or worse is against the four full weeks before. {"* = week still running." if running in shown else ""}</p>'
+            f'<div class="charts">{charts}</div><div class="card" style="margin-top:12px"><table><thead><tr><th>week from</th><th>Setup</th><th>Weight per step</th></tr></thead><tbody>{rows}</tbody></table></div></section>')
 
 
 def build(weeks, conf, clock, changes, items, bench, running, count, floors, numbers=None, card=None):
@@ -262,10 +318,11 @@ def build(weeks, conf, clock, changes, items, bench, running, count, floors, num
     key = ', '.join(f'{ARROW[k]} {WORD[k]}' for k in ('improved', 'regressed', 'up', 'down', 'noise', 'early', 'missing'))
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Weekgauge</title><style>{CSS}</style></head><body><main>
 <h1>Weekgauge</h1><p class="soft">What one prompt sets off in Claude Code, week by week. Your weeks start {conf["week_start_day"].capitalize()} {int(conf["week_start_hour"]):02d}:00.</p>
-{top_blocks(numbers, card)}
+{top_blocks(numbers, card, clock)}
+{history_block(weeks, shown, conf, changes, clock, running) if card else ""}
 {floor_block(floors, changes, clock)}
 <section id="week"><h2>Your latest full week</h2>
-<div class="card"><div class="big">Week from {closed[-1]}: {word}</div><p>{html.escape(why[0].upper() + why[1:])}. {html.escape("Note: " + tool_note(weeks[closed[-1]]) + ", so some of this may come from Claude Code itself.") if tool_note(weeks[closed[-1]]) else ""}</p>{since}</div><div class="charts" style="margin-top:12px">{tiles}</div>
+<div class="card"><div class="big">Typical prompt verdict, week from {closed[-1]}: {word}</div><p>{html.escape(why[0].upper() + why[1:])}. {html.escape("Note: " + tool_note(weeks[closed[-1]]) + ", so some of this may come from Claude Code itself.") if tool_note(weeks[closed[-1]]) else ""}</p><p class="soft">This verdict is about one thing: what a typical prompt cost in standard tokens, against the four full weeks before. The four areas at the top count other things, so one of them can read worse while this reads more efficient, or the other way round.</p>{since}</div><div class="charts" style="margin-top:12px">{tiles}</div>
 </section><section id="grid"><h2>Where something changed</h2><p>Each week is compared with the four full weeks before it. A box turns green or red only when the change is bigger than the normal ups and downs. After a change that lasts, the next few weeks show it too, until the four weeks before them include it. {"* = week still running." if running in shown else ""}</p>
 <p class="soft">{key}</p><div class="card">{grid(weeks, shown, conf, running)}</div>
 </section><section id="trend"><h2>Week by week</h2><p>The blue line is the week, and the blue band is how far off it could be. Grey shows where the four full weeks before it were. Dashed lines with a number are changes you recorded. A &#9671; under a week means your mix of models or the version of Claude Code changed.</p>

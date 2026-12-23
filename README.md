@@ -6,7 +6,7 @@ An unofficial tool for Claude Code. Not affiliated with or endorsed by Anthropic
 
 At Lulhaven, we invest in making Claude Code as efficient as possible. But how do you know you've become more efficient? How do you find an unbiased gauge? Where are the numbers? Weekgauge helps quantify the efficiency.
 
-Weekgauge reads the records Claude Code already keeps on your computer and shows you, week by week.
+Weekgauge reads the records Claude Code already keeps on your computer and shows you, week by week, what your prompts set off: how many tokens and steps, and whether that got better or worse.
 
 ## Numbers you can compare
 
@@ -19,26 +19,39 @@ The top of the page has two numbers. Each has the same definition for everybody.
 
 Both come from your records and cost nothing to get. Before you set your number next to someone else's, read [how each number is computed](#how-the-numbers-are-computed).
 
+**Is my number good?** There is no overall rating yet, so the page can't say. For Setup there is one reference: if you have run the optional `floor` command, the page shows "plain: N" beside your number. That is what plain Claude Code reads on its first step, with nothing of yours added. If you haven't, the page tells you how to get it. Weight per step has no reference figure.
+
+To compare with another person, set your two numbers next to theirs, check the models, versions and ranges shown under them, and divide. A Setup of 30 thousand against 60 thousand means half the tokens read at the start of a chat. If the two likely ranges overlap, don't call it a difference.
+
 A third number, a score from identical jobs run with and without your setup, is still being tested.
 
 ## Your weekly scorecard
 
-Under the two numbers, four boxes show your latest full week in four areas. Each one says better, worse or no real change, against the week before and against the four full weeks before. It also names the part of the page with more detail, and the line above the boxes names what got worse.
+Under the two numbers, four boxes show your latest full week in four areas. Each one says better, worse or no real change, against the week before and against the four full weeks before. It also names the part of the page with more detail, and the line above the boxes names what got worse. Setup and Weight per step have their own week by week history on the page, with the same definitions as their boxes.
 
 | Area | What is counted | What lowers it |
 |---|---|---|
 | **Setup** | Tokens read on the first step of a new chat. | Shorter CLAUDE.md and rules files; fewer skills, plugins and MCP servers. |
 | **Trips** | Steps in a typical prompt. | Saying which files you mean and what you want back. |
 | **Weight per step** | Tokens read per model call. | Starting a new chat or compacting sooner; keeping large files and long output out of the chat. |
-| **Redos** | How often you interrupted Claude, per 100 prompts. | Saying what a finished result looks like first; agreeing on a plan for anything large. |
+| **Redos** | How often you interrupted Claude, per 100 prompts, or the count from your own Redos query. | Saying what a finished result looks like first; agreeing on a plan for anything large. |
 
 ![The two blocks at the top of the page, from one PC](docs/numbers.png)
 
-Interruptions are only a part of the times you had to put Claude right. If you keep your own note of corrections in an SQLite database, the Redos box can use that instead. Add this to `config.json`; the query returns a time, a number of corrections and a number of messages, and a time with no zone is read as UTC:
+Interruptions are only a part of the times you had to put Claude right. If you keep your own note of redos in an SQLite database, the Redos box can use that instead. Add this to `config.json`; the query returns a time, a number of corrections and a number of messages, and a time with no zone is read as UTC:
 
     "redos": {"sqlite": "~/notes.db", "query": "SELECT sent_at, was_correction, 1 FROM messages"}
 
 The query stays in your own settings file. A page made with `--share` shows only the numbers it gave.
+
+This is a different count from "times you corrected Claude", further down the page, which comes from your labelled messages (the `sources` setting). The page names each one by where it comes from.
+
+### The verdict for your latest full week
+
+Lower on the page, "Your latest full week" says MORE efficient, LESS efficient or CAN'T SAY. It looks at one thing: what a typical prompt cost in standard tokens, against the four full weeks before. The four boxes count other things, so the line above them can say nothing got worse while the verdict says LESS efficient, or a box can read worse in a MORE efficient week.
+
+- **MORE efficient** or **LESS efficient:** the typical prompt cost clearly less, or clearly more.
+- **CAN'T SAY:** the difference is within the normal ups and downs; there are not four full weeks to compare with; the week's total tokens, or the share of the biggest jobs, moved more than 20% the other way; or a prompt that used fewer tokens came with more corrections, interruptions or repeated helper jobs.
 
 ## How the numbers are computed
 
@@ -52,12 +65,19 @@ This is the first version. Nobody else has checked these definitions yet.
 
 **Typical** means the geometric mean here: a few very large values move it less than they would move a plain average.
 
+**Likely range** under each of the two numbers: the true figure should be inside it about nine times out of ten. It is worked out from how much the days differ, and needs at least five values from three days.
+
+**Plain** is the first step of Claude Code with its own instructions, built-in tools and built-in skills, and none of your files, plugins, MCP servers, hooks or memory. The `floor` command measures it with a one-word question, so your own Setup also differs by the length of your first message.
+
+**Behind these numbers**, the page lists the models and Claude Code versions of the model calls in those 28 days, on a shared page too.
+
 **Which days.** "Compare" uses the last 28 days of records. "Your week" uses the same two definitions on one week at a time: the latest full week, the week before it, and the four full weeks before it. A week needs five new chats before its setup is called better or worse. Better or worse appears only when the ranges of the two figures do not overlap. Trips is the steps of a typical prompt, with the mix of short and long prompts held the same.
 
 **When two people's numbers are not comparable**
 
 - **Either number:** when they use different models or different versions of Claude Code. Both change what gets loaded, and the model decides how much room a chat has.
 - **Either number:** when they do very different kinds of work, such as short questions in one case and long jobs on large files in the other.
+- **Either number:** when their `skip_folders` settings differ, because that changes which chats are counted.
 - **Setup:** when one mostly starts Claude in a folder with large rules files or many tools and the other doesn't, or when one often pastes long text into the first message.
 - **Weight per step:** when one lets chats grow long and the other starts new ones often, or one hands much more work to helpers. That is a real difference in habit, but it also follows from the kind of work.
 - **Trips and Redos** are for comparing you with yourself, not with other people.
@@ -66,7 +86,7 @@ This is the first version. Nobody else has checked these definitions yet.
 
 These pictures come from one of our PCs. They were made with `--share`, which leaves out every name, so folders show up as "project A", "project B" and so on. Your numbers will be different.
 
-**What Claude reads before it does any work, per folder.** We call this the floor. In project A it climbed for weeks, then dropped.
+**What Claude reads before it does any work, per folder.** We call this the floor. In project A it climbed for weeks, then dropped. Most of these cards go by the read right after a compaction, when Claude has shortened a long chat. That is not the Setup number, which counts only the first step of a new chat.
 
 ![Floor per project over time](docs/floor.png)
 
@@ -93,7 +113,7 @@ You need Python 3.9 or newer. There is nothing else to install.
 
 Then open `demo/data/weekgauge.html`. On Windows, type `py` instead of `python3`.
 
-The demo uses made-up records with one improvement and one step backwards hidden in them, so you can see how each one looks:
+The demo uses made-up records with two changes hidden in them: an improvement from its 7th week and a step back from its 11th. The boxes at the top look only at the latest week, which comes after both, so they can say "no real change". You see the two changes under "Where something changed" and in the week by week charts:
 
 ![The full page, made from made-up records](docs/demo-page.png)
 
@@ -123,10 +143,20 @@ Three more commands are optional. They run your own `claude` command, so **they 
 | `grade --model MODEL` | Asks Claude how difficult a sample of your prompts was, so you can compare weeks with harder and easier work. |
 | `bench run --model MODEL` | Runs the same six small jobs each time and checks the answers. |
 
+**What they can cost.** The code sets no limit in tokens. It does give every call a spending stop of 1 US dollar (`--max-budget-usd 1`), which Claude Code counts at API prices, so a call can end a little above it. On a subscription the calls use your usage limit.
+
+| Command | Calls | What is sent or read | Spending stops added up |
+|---|---|---|---|
+| `floor` | 12 short runs | Each run answers a one-word question with more of your setup loaded, up to about what a new chat of yours reads. | 12 dollars |
+| `grade` | One for every 20 prompts. By default up to 60 prompts from each of 6 weeks, so 18 calls at most. | Up to 2,000 characters of each prompt and 600 characters of what Claude said before it. | 18 dollars with the defaults |
+| `bench run` | 6 jobs (1 with `--only`) | Each job is a small task that takes several steps, each reading your setup again. | 6 dollars |
+
+These stops are upper limits, not estimates of what a run uses.
+
 **Run `update` at least once a month.** Claude Code deletes old records after a number of days (its setting is called `cleanupPeriodDays`). Once Weekgauge has saved a week, that week stays.
 You can also have your computer run it every day:
 
-- **Linux:** run `crontab -e` and add `15 7 * * * cd /path/to/weekgauge && python3 -m weekgauge update --page`
+- **Linux:** run `crontab -e` and add `15 7 * * * cd /path/to/Weekgauge && python3 -m weekgauge update --page`
 - **macOS:** the same line works if cron is allowed to read your home folder. If it isn't, use a launchd agent that runs `python3 -m weekgauge update --page` from this folder.
 - **Windows:** in Task Scheduler, create a daily task that starts `py` with `-m weekgauge update --page`, and set "Start in" to this folder.
 
@@ -144,7 +174,8 @@ Its own files go in `.weekgauge` in your home folder. Use `--data FOLDER` or set
 - **Standard tokens:** some tokens cost more than others, so we weigh them. New input counts as 1, saving to the cache as 1.25 (2 for the one-hour cache), reading from the cache as 0.1, and
   output as 5. We use the same weights for every model. That way a week doesn't look better only because you switched models.
 - **Typical prompt:** what one message from you usually sets off. One giant job can't throw it off. We also keep the mix of short and long prompts the same from week to week. It equals steps times
-  tokens per step, so you can see which one moved.
+  cost per step, so you can see which one moved.
+- **Three figures "per step":** **Weight per step** is tokens read on every model call, helpers included, each token counted once. **Cost per step** is the standard tokens of a typical prompt divided over its steps, so what Claude writes counts too. **Average read per step, main chat only** is a plain average and leaves helpers out.
 - **Range:** the true figure should be inside it nine times out of ten.
 - **Improved or regressed:** the week's range and the range of the four full weeks before it don't overlap. If they do overlap, the page says "within noise".
 - **CAN'T SAY:** the difference is too small to be sure, or the signs disagree. For example, prompts used fewer tokens but you had to correct Claude more often.
@@ -175,13 +206,14 @@ The three optional commands are the exception, because they start your own `clau
 
 - `grade` sends the text of some of your prompts, plus up to 600 characters of what Claude said just before each one.
 - `floor` and `bench run` send short fixed texts from this program, along with whatever your setup always sends, such as your rules files and memory. Your hooks will run for real.
-- `bench run` lets Claude read, search and write files in a new temporary folder, with no command line and no web. The folder isn't sealed off from the rest of your computer. One check runs a small Python file
+- `floor` has to load your tools and MCP servers to count them, so Claude has them in those runs. It is asked for one word only. It starts in the `dontAsk` permission mode, so nothing runs that your own permission rules don't already allow.
+- `bench run` lets Claude read, search and write files in a new temporary folder. Claude gets no command line, no web tool and no MCP servers, and the browser link is off. So bench results show your setup without its MCP servers, and runs made before this change may have had them. Your hooks still run and can do whatever they do. The folder isn't sealed off from the rest of your computer. One check runs a small Python file
   that Claude has fixed.
 
-Weekgauge saves counts, times, folder paths, model names and the notes you write about your own changes. It never saves the text of a prompt or an answer.
+Weekgauge saves counts, times, folder paths, model names, version numbers and the notes you write about your own changes. It never saves the text of a prompt or an answer.
 
-The normal page shows folder names and your notes. Use `--share` for anything you want to post. It builds the page from a short list of things that are allowed: numbers, dates, public model names and the program's own
-words. Folders become "project A" and your notes become "change 1". Your dates and amounts are still there, so take a look before you post it.
+The normal page shows folder names and your notes. Use `--share` for anything you want to post. It builds the page from a short list of things that are allowed: numbers, dates, public model names, version numbers and the program's own
+words. Folders become "project A" and your notes become "change 1". Your dates and amounts are still there, so take a look before you post it. So are the day and hour your week starts. If you set them to the moment your usage limit resets, people can see that.
 
 ## Settings
 

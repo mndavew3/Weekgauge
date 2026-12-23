@@ -238,7 +238,7 @@ class Numbers(unittest.TestCase):
             run('--data', data, 'update', '--page')
             row = card.scorecard(measure.load(db), conf, None)['rows'][3]
             db.close()
-            self.assertEqual((row['unit'], round(row['now'])), ('corrections per 100 messages, from your own query', 5))
+            self.assertEqual((row['unit'], round(row['now'])), ('redos per 100 messages, from your own query', 5))
             self.assertNotIn('mine.db', (data / 'weekgauge.html').read_text(encoding='utf-8'))
 
 

@@ -1,7 +1,8 @@
 """Optional: six small fixed jobs, the same every time, passed or failed by code. Off until you run it; it uses your tokens.
 
 Each job runs "claude -p" in a new temporary folder with your normal settings, so it measures your setup as it is: your CLAUDE.md, hooks
-and plugins all take part, and your hooks really run. Claude may only read, search and write files there; it gets no shell and no web.
+and plugins all take part, and your hooks really run. MCP servers and the browser link are left off, because they could give Claude a command
+line or the web. Claude may only read, search and write files there; it gets no shell and no web tool.
 That folder is not a sealed sandbox. One job's checker runs the small Python file Claude repaired."""
 import json
 import os
@@ -146,13 +147,18 @@ def selftest():
     return len(TASKS)
 
 
+def command(model):
+    """The claude command each job runs. --tools limits only the built-in tools, so MCP servers and the browser are switched off apart."""
+    return [claude(), '-p', '--model', model, '--output-format', 'json', '--permission-mode', 'acceptEdits', '--max-budget-usd', '1',
+            '--strict-mcp-config', '--no-chrome', '--tools', 'Read,Edit,Write,Glob,Grep']
+
+
 def one(name, model, weights):
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) if sys.version_info >= (3, 10) else tempfile.TemporaryDirectory() as d:
         root, task = Path(d).resolve(), TASKS[name]()
         task.build(root)
         try:
-            r = subprocess.run([claude(), '-p', '--model', model, '--output-format', 'json', '--permission-mode', 'acceptEdits', '--max-budget-usd', '1',
-                                '--tools', 'Read,Edit,Write,Glob,Grep'], input=task.ask + END, cwd=root, capture_output=True, text=True, encoding='utf-8', timeout=600)
+            r = subprocess.run(command(model), input=task.ask + END, cwd=root, capture_output=True, text=True, encoding='utf-8', timeout=600)
             got = json.loads(r.stdout)
         except subprocess.TimeoutExpired:
             raise Trouble(f'{name}: no answer within ten minutes; the run was stopped and not stored')

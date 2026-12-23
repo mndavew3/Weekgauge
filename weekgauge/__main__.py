@@ -186,7 +186,7 @@ def main():
         changes = changes_of(db, conf, clock)
         items = judge.before_after(db, conf, changes, mix) if mix else []
         tests, floors = bench.runs(db, clock), floor.gathered(db, conf, clock, mix)
-        numbers = card.numbers(db)
+        numbers = card.numbers(db, conf['stretch'])
         if shared:
             changes, items, tests, floors, numbers = share.changes(changes), share.before_after(items), share.bench(tests), share.floors(floors), share.numbers(numbers)
         text = page.build(weeks, conf, clock, changes, items, tests, running, getattr(args, 'weeks', 12), floors, numbers, card.scorecard(weeks, conf, running))

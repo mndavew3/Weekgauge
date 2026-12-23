@@ -71,9 +71,20 @@ def floors(given):
 
 
 def numbers(given):
-    """The "Compare" block: figures and counts, and nothing else."""
+    """The "Compare" block: figures, counts, a date, public model names and version numbers, and nothing else."""
     pair = lambda p: (float(p[0]), int(p[1])) if p else None
-    return dict(setup=pair(given['setup']), weight=pair(given['weight']))
+
+    def counted(found, public):
+        out = {}
+        for name, n in found.items():
+            out[public(name)] = out.get(public(name), 0) + int(n)
+        return out
+
+    plain = given['plain']
+    return dict(setup=pair(given['setup']), weight=pair(given['weight']),
+                ranges={k: tuple(map(float, given['ranges'][k])) for k in ('setup', 'weight') if given['ranges'].get(k)},
+                models=counted(given['models'], model), versions=counted(given['versions'], version),
+                plain=dict(tokens=float(plain['tokens']), model=model(plain['model']), at=float(plain['at'])) if plain else None)
 
 
 def bench(given):

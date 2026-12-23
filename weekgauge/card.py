@@ -3,36 +3,50 @@ import datetime
 import statistics
 import time
 
-from .floor import RECENT
+from .floor import PLAIN, RECENT
 from .judge import baseline, compare, state, tool_note
-from .measure import BETTER
+from .measure import BETTER, typical
 
+HISTORY = 'Setup and weight per step, week by week'
 # name, figure, what it counts, where the detail is (page section, its title), what lowers it
 AREAS = (
-    ('Setup', 'card_setup', 'tokens read on the first step of a new chat', 'floor', '1. Your floor, and how you changed it',
+    ('Setup', 'card_setup', 'tokens read on the first step of a new chat', 'history', HISTORY,
      'Shorten your CLAUDE.md and rules files, and remove the skills, plugins and MCP servers you do not use.'),
     ('Trips', 'typical_steps', 'steps in a typical prompt', 'trend', 'Week by week',
      'Say which files you mean and what you want back, so Claude needs fewer steps to find out.'),
-    ('Weight per step', 'card_weight', 'tokens read per model call', 'trend', 'Week by week',
+    ('Weight per step', 'card_weight', 'tokens read per model call', 'history', HISTORY,
      'Start a new chat or compact sooner, and keep whole large files and long command output out of the chat.'),
 )
 REDOS = {
-    'card_redos': ('Redos', 'card_redos', 'corrections per 100 messages, from your own query', 'grid', 'Where something changed',
+    'card_redos': ('Redos', 'card_redos', 'redos per 100 messages, from your own query', 'grid', 'Where something changed',
                    'Say what a finished result looks like before Claude starts, and agree on a plan first for anything large.'),
     'interrupted': ('Redos', 'interrupted', 'interruptions per 100 prompts', 'trend', 'Week by week',
                     'Say what a finished result looks like before Claude starts, and agree on a plan first for anything large.'),
 }
 
 
-def numbers(db):
-    """Setup and weight per step over the last 28 days of records on file: the same definitions as in the weekly scorecard, for everybody."""
+def numbers(db, stretch=1.4):
+    """Setup and weight per step over the last 28 days of records on file: the same definitions as in the weekly scorecard, for everybody.
+    With them: a likely range for each, the models and versions behind them, and plain Claude Code's first step if "floor" has measured it."""
     since = (db.execute('SELECT MAX(at) FROM prompt').fetchone()[0] or time.time()) - RECENT
+    ranges = {}
 
-    def typical_of(query):
-        found = [r[0] for r in db.execute(query, (since,))]
-        return (statistics.geometric_mean(found), len(found)) if found else None
+    def typical_of(name, query):
+        found = db.execute(query, (since,)).fetchall()
+        if not found:
+            return None
+        rows = [(int(at // 86400), 0, n) for at, n in found]     # days are the observations for the range
+        ranged = typical(rows, [1], stretch) if len({r[0] for r in rows}) >= 3 else None
+        ranges[name] = ranged[1:3] if ranged else None
+        return statistics.geometric_mean(n for _, n in found), len(found)
 
-    return dict(setup=typical_of("SELECT tokens FROM floor WHERE kind='new chat' AND at > ?"), weight=typical_of('SELECT read FROM step_read WHERE at > ?'))
+    def behind(column):
+        return dict(db.execute(f'SELECT {column}, COUNT(*) FROM step_tool WHERE at > ? GROUP BY 1', (since,)))
+
+    plain = db.execute('SELECT whole, model, at FROM audit WHERE part=? ORDER BY at DESC LIMIT 1', (PLAIN,)).fetchone()
+    return dict(setup=typical_of('setup', "SELECT at, tokens FROM floor WHERE kind='new chat' AND at > ?"),
+                weight=typical_of('weight', 'SELECT at, read FROM step_read WHERE at > ?'), ranges=ranges,
+                models=behind('model'), versions=behind('version'), plain=dict(zip(('tokens', 'model', 'at'), plain)) if plain else None)
 
 
 def scorecard(weeks, conf, running):

@@ -32,11 +32,11 @@ Z90 = 1.645
 
 # name: (plain words, which way is better, numerator, denominator, scale, numerator is a count of events)
 RATIOS = {
-    'context_per_step': ('tokens Claude reads per step in the main chat, thousands', 'low', 'main_raw', 'main_calls', 1e-3, False),
+    'context_per_step': ('average read per step, main chat only, thousands of tokens', 'low', 'main_raw', 'main_calls', 1e-3, False),
     'helper_share': ('% of standard tokens spent by helpers (agents Claude starts)', None, 'helper_std', 'std', 100, False),
     'unattended_share': ('% of standard tokens in chats nobody typed in', None, 'unattended', 'std', 100, False),
     'reread_share': ('% of all tokens that were read before', None, 'reread', 'raw', 100, False),
-    'corrections': ('times you corrected Claude, per 100 messages', 'low', 'corrected', 'labelled', 100, True),
+    'corrections': ('times you corrected Claude, per 100 messages, from your labelled messages', 'low', 'corrected', 'labelled', 100, True),
     'interrupted': ('times you interrupted Claude, per 100 prompts', 'low', 'interrupted', 'prompts', 100, True),
     'relaunched': ('helper jobs started again under the same title, per 100', 'low', 'relaunched', 'launched', 100, True),
     'failed_calls': ('failed tool calls per 100', 'low', 'failed', 'tools', 100, True),
@@ -45,7 +45,7 @@ RATIOS = {
 TYPICAL = {
     'typical_prompt': ('typical prompt, thousands of standard tokens', 'low'),
     'typical_steps': ('steps in a typical prompt', 'low'),
-    'typical_step': ('thousands of standard tokens per step', 'low'),
+    'typical_step': ('cost per step in a typical prompt, thousands of standard tokens', 'low'),
     'graded_prompt': ('typical prompt, adjusted for difficulty, thousands of standard tokens', 'low'),
     'minutes_to_answer': ('minutes until Claude is done with a typical prompt', 'low'),
     'cost_typical_prompt': ('typical prompt, dollars at your price list', 'low'),
@@ -61,7 +61,7 @@ TOTALS = {
 CARD = {
     'card_setup': ('setup: tokens read on the first step of a new chat, thousands', 'low'),
     'card_weight': ('weight per step: tokens read per model call, thousands', 'low'),
-    'card_redos': ('corrections per 100 messages, from your own query', 'low'),
+    'card_redos': ('redos per 100 messages, from your own Redos query', 'low'),
 }
 WORDS = {**{k: v[0] for k, v in TYPICAL.items()}, **{k: v[0] for k, v in RATIOS.items()}, **{k: v[0] for k, v in CARD.items()}, **TOTALS}
 BETTER = {**{k: v[1] for k, v in TYPICAL.items()}, **{k: v[1] for k, v in RATIOS.items()}, **{k: v[1] for k, v in CARD.items()}}
@@ -359,6 +359,7 @@ CREATE TABLE IF NOT EXISTS grade (key TEXT PRIMARY KEY, grade INTEGER, model TEX
 CREATE TABLE IF NOT EXISTS bench (run TEXT, at REAL, model TEXT, version TEXT, task TEXT, passed INTEGER, tokens REAL, std REAL, steps INTEGER, usd REAL);
 CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS step_read (key TEXT PRIMARY KEY, at REAL, read INTEGER);
+CREATE TABLE IF NOT EXISTS step_tool (key TEXT PRIMARY KEY, at REAL, model TEXT, version TEXT);
 '''
 
 
@@ -405,14 +406,14 @@ def graded(rows, grades, db, stretch):
 
 
 def reads_of(chats):
-    """[(key, time, tokens read, chat)] for every step of the chats you typed in and their helpers. A copy of a step counts once."""
+    """[(key, time, tokens read, chat, model, version)] for every step of the chats you typed in and their helpers. A copy of a step counts once."""
     typed, out = {c['chat'] for c in chats if not c['helper'] and c['typed']}, {}
     for c in chats:
         if c['chat'] in typed:
             for mid, call in c['calls'].items():
                 read = sum(call['use'][k] for k in FIELDS[:3])
                 if read:
-                    out.setdefault(mid, (key_of('step', mid), call['t'], read, c['chat']))
+                    out.setdefault(mid, (key_of('step', mid), call['t'], read, c['chat'], call['model'], call['version']))
     return list(out.values())
 
 
@@ -454,7 +455,7 @@ def compute(db, folder, records, conf):
         if kind == 'new chat':
             starts[clock.week(t)].append((clock.day(t), 0, n / 1e3))
     steps = collections.defaultdict(list)     # what each model call read
-    for _, t, n, chat in extra['reads']:
+    for _, t, n, chat, _, _ in extra['reads']:
         steps[clock.week(t)].append((chat, 0, n / 1e3))
     grades = dict(db.execute('SELECT key, grade FROM grade'))
     out, before = {}, None
@@ -536,6 +537,7 @@ def store(db, conf, weeks, prompts, extra):
     db.executemany('INSERT OR REPLACE INTO floor VALUES (?,?,?,?,?)', extra['floors'])
     db.executemany('INSERT OR REPLACE INTO part VALUES (?,?,?,?,?)', extra['parts'])
     db.executemany('INSERT OR REPLACE INTO step_read VALUES (?,?,?)', [r[:3] for r in extra['reads']])
+    db.executemany('INSERT OR REPLACE INTO step_tool VALUES (?,?,?,?)', [(r[0], r[1], *r[4:6]) for r in extra['reads']])
     db.commit()
     return done
 

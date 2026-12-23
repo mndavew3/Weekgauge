@@ -21,12 +21,13 @@ RECENT, SHOWN = 28 * DAY, 84 * DAY
 PARTS_NOTE = ('"Estimated" means we counted the characters in the chat record and divided by four. Anything the record does not mention is left out. "Measured" comes from '
               'the optional command "weekgauge floor". It starts Claude with almost nothing, then adds one part at a time.')
 # The audit starts with next to nothing and changes one thing from each run to the next, so the differences add up to the whole.
+PLAIN = 'built-in skills and commands'      # the step at which a run is plain Claude Code, with nothing of yours added
 BARE = dict(system='Answer briefly.', tools=False, skills=False, sources='', rules=False, hooks=False, servers=False, memory=False, here=False)
 STEPS = (
     ('bare minimum (cannot be removed)', {}),
     ("Claude Code's own instructions", dict(system=None)),
     ('built-in tools', dict(tools=True)),
-    ('built-in skills and commands', dict(skills=True)),
+    (PLAIN, dict(skills=True)),
     ('your own skills, helpers and plugins', dict(sources='user')),
     ('your own CLAUDE.md and rules', dict(rules=True)),
     ('your own MCP servers', dict(servers=True)),
@@ -39,7 +40,8 @@ STEPS = (
 
 def first_step(folder, model, state):
     """Tokens Claude read on its first step, for a one-word question, with only the parts named in `state` switched on."""
-    command, env = [claude(), '-p', '--model', model, '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--max-budget-usd', '1'], dict(os.environ)
+    command, env = [claude(), '-p', '--model', model, '--output-format', 'stream-json', '--verbose', '--no-session-persistence', '--max-budget-usd', '1',
+                    '--permission-mode', 'dontAsk'], dict(os.environ)     # never asks, and never takes a looser default from your settings
     if state['system']:
         command += ['--system-prompt', state['system']]
     if not state['tools']:
