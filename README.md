@@ -132,7 +132,7 @@ These pictures come from one of our PCs. They were made with `--share`, which le
 
 **The score.** One full run on this PC gave **54**: three rounds, which went from 54 to 56, with all 9 jobs passed on each side (Claude Sonnet 5.6, Claude Code 2.1.353). On the same jobs, plain Claude Code used a little over half as many standard tokens as our setup. The score is the first box in the picture near the top of this page.
 
-**What Claude reads before it does any work, per folder.** We call this the floor. In project A it climbed for weeks, then dropped. Most of these cards go by the read right after a compaction, when Claude has shortened a long chat. That is not the Setup number, which counts only the first step of a new chat.
+**What Claude reads before it does any work, per folder.** We call this the floor. In project A it climbed for weeks, then dropped. Most of these cards go by the read right after a compaction, when Claude has shortened a long chat. That is not the Setup number, which counts only the first step of a new chat. A read after a compaction also holds a summary of the chat so far, so it is larger than the floor and can move when your setup has not.
 
 ![Floor per project over time](docs/floor.png)
 
