@@ -1,5 +1,7 @@
 # Weekgauge
 
+**[Desktop icon and schedule automation](docs/schedule-automation.md)**: see your numbers without typing commands, by pasting one prompt into Claude Code.
+
 If you're interested in making Claude Code more efficient, this repository is probably for you.
 
 An unofficial tool for Claude Code. Not affiliated with or endorsed by Anthropic.
@@ -10,7 +12,7 @@ Weekgauge reads the records Claude Code already keeps on your computer and shows
 
 ## Numbers you can compare
 
-The top of the page has up to three numbers. Each has the same definition for everybody. None is adjusted for how hard your prompts were, and the kind of work you do still moves Setup and Weight per step.
+The top of the page has up to three numbers. Each has the same definition for everybody. None is adjusted for how hard your prompts were, and the kind of work you do still moves Setup and Weight per step. Setup and Weight per step show the week before in smaller blue type and the latest full week in green. The score shows the run before and the latest run the same way.
 
 | Number | What it is | Better |
 |---|---|---|
@@ -204,7 +206,11 @@ Four more commands are optional. They run your own `claude` command, so **they u
 These stops are upper limits, not estimates of what a run uses.
 
 **Run `update` at least once a month.** Claude Code deletes old records after a number of days (its setting is called `cleanupPeriodDays`). Once Weekgauge has saved a week, that week stays.
-You can also have your computer run it every day:
+### Have it run each week
+
+Claude Code can set this up for you, with a desktop icon if you like: see [Desktop icon and schedule automation](docs/schedule-automation.md). It lists every change, waits for your yes and saves the removal steps. Setting it up uses some tokens once. The weekly run uses none.
+
+If you'd rather do it by hand, have your computer run it every day:
 
 - **Linux:** run `crontab -e` and add `15 7 * * * cd /path/to/Weekgauge && python3 -m weekgauge update --page`
 - **macOS:** the same line works if cron is allowed to read your home folder. If it isn't, use a launchd agent that runs `python3 -m weekgauge update --page` from this folder.

@@ -15,7 +15,7 @@ CSS = '''
 @media(prefers-color-scheme:dark){:root{--page:#0b0b0b;--card:#191919;--ink:#efefef;--soft:#9c9c9c;--grid:#303030;--axis:#474747;--line:#338ced;--other:#e76624;--good:#53c556;--goodbg:#12331a;--bad:#ff8a80;--badbg:#421a1a}}
 *{box-sizing:border-box}body{margin:0;padding:24px;background:var(--page);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
 main{max-width:1360px;margin:auto}h1{font-size:24px;margin:0}h2{font-size:18px;margin:32px 0 4px}p{margin:4px 0 12px;max-width:85ch}.soft{color:var(--soft)}
-.card{background:var(--card);border:1px solid var(--grid);border-radius:8px;padding:16px;overflow-x:auto}.big{font-size:22px;font-weight:600}
+.card{background:var(--card);border:1px solid var(--grid);border-radius:8px;padding:16px;overflow-x:auto}.big{font-size:22px;font-weight:600}.was{font-size:20px;color:var(--line)}.now{color:var(--good)}
 table{border-collapse:separate;border-spacing:2px;font-size:13px;width:100%}th{font-weight:500;color:var(--soft);text-align:left;padding:4px 6px;white-space:nowrap}
 th.m{vertical-align:top;font-size:13px;white-space:normal;min-width:190px;color:var(--ink)}td{padding:5px 6px;border-radius:4px;white-space:nowrap;vertical-align:top}td b{font-size:14px;font-weight:600}
 td i{font-style:normal;font-size:12px}td small{display:block;white-space:normal;line-height:1.3;color:var(--soft)}.improved{background:var(--goodbg)}.improved small{color:var(--good);font-weight:600}.regressed{background:var(--badbg)}
@@ -211,9 +211,19 @@ def floor_block(floors, changes, clock):
 SAID = {'improved': 'better', 'regressed': 'worse', 'noise': 'no real change', 'early': 'no comparison yet', 'missing': 'not available'}
 
 
-def number_card(title, pair, of, explain, ranged=None, beside='', after=''):
+def pair_of(was, now, missing='no figure'):
+    """Last week's value, smaller, then this week's: blue and green, with one key under "Compare"."""
+    return f'<span class="was">{was or missing}</span> <span class="soft" style="font-size:20px">→</span> <span class="now">{now}</span>'
+
+
+def number_card(title, pair, of, explain, ranged=None, beside='', after='', week=None):
     value = thousands(pair[0]) if pair else 'not available'
     count = f'The typical value over {pair[1]:,} {of} in the last 28 days of records. ' if pair else ''
+    if week and week['now'] is not None:
+        then = week['last'][0]
+        count = f'Over the last 28 days of records the typical value is {value}, from {pair[1]:,} {of}. ' if pair else ''
+        count += 'This week has fewer than five new chats, too few to judge. ' if 'from only' in week['unit'] else ''
+        value = pair_of(None if then is None else thousands(then * 1e3).replace(' thousand', ''), thousands(week['now'] * 1e3))
     likely = f' Likely range: {thousands(ranged[0])} to {thousands(ranged[1])}.' if ranged else ''
     return f'<div class="card"><h3>{title}</h3><div class="huge">{value}{beside}</div><p class="soft">{count}{explain} Lower is better.{likely}</p>{after}</div>'
 
@@ -228,17 +238,19 @@ def reference(plain, clock):
             f'with {html.escape(plain["model"])} by the floor command. Another model or version can read a different amount.</p>')
 
 
-def score_card(s):
+def score_card(s, before=None):
     """The Weekgauge Score: stored by the optional "score" command, or how to get it."""
     if not s:
         value, more = 'not run yet', ('Your setup against plain Claude Code on the same three small jobs. To get it, run <code>python3 -m weekgauge score --model MODEL</code>. '
                                       'That is 18 short chats and it uses your tokens. On the PC we tried, they took about 2.2 million raw tokens. Higher is better; plain Claude Code is 100.')
     else:
-        value = 'cannot be scored' if s['score'] is None else f'{s["score"]:.0f} <span class="soft" style="font-size:20px">plain: 100</span>'
+        value = 'cannot be scored' if s['score'] is None else (pair_of(f'{before[1]:.0f}' if before else None, f'{s["score"]:.0f}', 'no run yet')
+                                                        + ' <span class="soft" style="font-size:20px">plain: 100</span>')
         spread = f' The middle of {s["rounds"]} rounds, which went from {s["low"]:.0f} to {s["high"]:.0f}. A gap between two scores that is inside this spread is not a real difference.' if s['score'] is not None else ''
         more = (f'Your setup against plain Claude Code on the same {s["job_count"]} small jobs. Higher is better. Neither side has MCP servers, skills, helpers or your projects\' own files.{spread} Jobs passed: yours {s["yours"][0]} of {s["yours"][1]}, '
                 f'plain {s["plain"][0]} of {s["plain"][1]}. Model {html.escape(s["model"])}, Claude Code {html.escape(s["version"])}, job set {html.escape(s["jobs"])}. '
                 f'The run used {s["tokens"] / 1e6:.1f} million raw tokens. Version 1: nobody else has checked it yet.')
+        more += f' The earlier run used model {html.escape(before[2])}.' if before and before[2] != s['model'] else ''
     return f'<div class="card"><h3>Score</h3><div class="huge">{value}</div><p class="soft">{more}</p></div>'
 
 
@@ -261,6 +273,7 @@ def area_card(row):
     then, how, percent = row['last']
     usual, against, moved = row['usual']
     value = show(row['now']) if row['now'] is not None else 'not available'
+    value = pair_of(None if then is None else show(then).replace(' thousand', ''), value)
     before = f'The week before: {show(then)}. ' if then is not None else 'No figure for the week before. '
     four = f'Four weeks before: {show(usual)}, {SAID.get(against, against)}{" " + signed(moved) if against in ("improved", "regressed") else ""}.' if usual is not None else f'Against the four weeks before: {SAID.get(against, against)}.'
     return (f'<div class="card"><h3>{row["title"]}</h3><div class="huge">{value}</div><div class="soft">{html.escape(row["unit"])}</div>'
@@ -273,11 +286,17 @@ def top_blocks(numbers, card, clock):
     out = ''
     if numbers:
         beside, about = reference(numbers['plain'], clock)
-        out += ('<section id="compare"><h2>Compare</h2><p>Same definition for everybody, not adjusted for difficulty, though the kind of work you do still moves '
+        rows = {r['title']: r for r in card['rows']} if card else {}
+        key = (f'<p><b style="color:var(--line)">Last week: blue</b>&emsp;<b class="now">This week: green</b> <span class="soft">(weeks from {card["last"]} '
+               f'and {card["week"]}, the latest full one)</span></p>') if card else ''
+        s, before = numbers['score'], None
+        if s and s.get('at'):
+            before = next((e for e in s.get('earlier', []) if clock.week(e[0]) != clock.week(s['at'])), None)
+        out += ('<section id="compare"><h2>Compare</h2>' + key + '<p>Same definition for everybody, not adjusted for difficulty, though the kind of work you do still moves '
                 'Setup and Weight per step. The score compares your setup with plain Claude Code on fixed jobs. Nothing here says that a Setup or a Weight number is good.</p><div class="numbers">'
-                + score_card(numbers['score']) + number_card('Setup', numbers['setup'], 'new chats', 'Tokens read on the first step of a new chat.', numbers['ranges'].get('setup'), beside, about)
+                + score_card(numbers['score'], before) + number_card('Setup', numbers['setup'], 'new chats', 'Tokens read on the first step of a new chat.', numbers['ranges'].get('setup'), beside, about, week=rows.get('Setup'))
                 + number_card('Weight per step', numbers['weight'], 'model calls', 'Tokens read per model call.', numbers['ranges'].get('weight'),
-                              after='<p class="soft">There is no reference figure for this number.</p>')
+                              after='<p class="soft">There is no reference figure for this number.</p>', week=rows.get('Weight per step'))
                 + f'</div>{behind(numbers)}</section>')
     if card:
         note = f' Note: {html.escape(card["note"])}, so some of this may come from Claude Code itself.' if card['note'] else ''

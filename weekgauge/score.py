@@ -74,8 +74,10 @@ def one_round(rows):
 
 
 def latest(db):
-    """The newest run with at least two whole rounds, or None. The score is the middle round; low and high are the spread."""
-    for run_id, in db.execute('SELECT run FROM score GROUP BY run ORDER BY MIN(at) DESC').fetchall():
+    """The newest run with at least two whole rounds, or None. The score is the middle round; low and high are the spread.
+    "earlier" holds (moment, score, model) of older whole runs on the same jobs, newest first."""
+    found = None
+    for run_id, at in db.execute('SELECT run, MIN(at) FROM score GROUP BY run ORDER BY MIN(at) DESC').fetchall():
         rounds, used = {}, 0
         for r in db.execute('SELECT round, setup, task, passed, std, tokens, model, version, jobs, job_count FROM score WHERE run=?', (run_id,)):
             used += r[5]
@@ -87,9 +89,13 @@ def latest(db):
         every = [r for rows in whole for r in rows]
         scores = [s for s in (one_round([r[1:5] for r in rows]) for rows in whole) if s is not None]
         count = lambda setup: (sum(r[3] for r in every if r[1] == setup), sum(r[1] == setup for r in every))
-        return dict(score=statistics.median(scores) if scores else None, low=min(scores, default=None), high=max(scores, default=None), model=every[0][6],
+        one = dict(score=statistics.median(scores) if scores else None, low=min(scores, default=None), high=max(scores, default=None), model=every[0][6],
                     version=every[0][7], jobs=every[0][8], job_count=every[0][9], rounds=len(whole), yours=count('yours'), plain=count('plain'), tokens=used)
-    return None
+        if found is None:
+            found = dict(one, at=at, earlier=[])
+        elif one['jobs'] == found['jobs'] and one['score'] is not None:
+            found['earlier'].append((at, one['score'], one['model']))
+    return found
 
 
 def chat(command, asks, cwd, env):

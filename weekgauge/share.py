@@ -85,7 +85,8 @@ def numbers(given):
         s = dict(score=None if s['score'] is None else float(s['score']), low=None if s['low'] is None else float(s['low']),
                  high=None if s['high'] is None else float(s['high']), model=model(s['model']), version=version(s['version']),
                  jobs=s['jobs'] if re.fullmatch(r'[0-9a-f]{12}', str(s['jobs'])) else 'another', job_count=int(s['job_count']), rounds=int(s['rounds']),
-                 yours=tuple(map(int, s['yours'])), plain=tuple(map(int, s['plain'])), tokens=float(s['tokens']))
+                 yours=tuple(map(int, s['yours'])), plain=tuple(map(int, s['plain'])), tokens=float(s['tokens']), at=float(s.get('at') or 0),
+                 earlier=[(float(a), float(v), model(m)) for a, v, m in s.get('earlier', [])])
     plain = given['plain']
     return dict(score=s, setup=pair(given['setup']), weight=pair(given['weight']),
                 ranges={k: tuple(map(float, given['ranges'][k])) for k in ('setup', 'weight') if given['ranges'].get(k)},
