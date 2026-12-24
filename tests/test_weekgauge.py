@@ -391,5 +391,20 @@ class Optional(unittest.TestCase):
                 grade.ask([('a', '')], 'm')
 
 
+class FirstRunTest(unittest.TestCase):
+    def test_page_says_not_enough_yet_instead_of_failing(self):
+        import subprocess, sys, tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'records').mkdir()
+            out = root / 'page.html'
+            base = [sys.executable, '-B', '-m', 'weekgauge', '--data', str(root / 'data'), '--records', str(root / 'records'), 'page', '--out', str(out)]
+            here = Path(__file__).resolve().parents[1]
+            self.assertEqual(subprocess.run(base, cwd=here, capture_output=True).returncode, 0)
+            self.assertIn('Not enough to show yet', out.read_text(encoding='utf-8'))
+            self.assertNotEqual(subprocess.run(base + ['--share'], cwd=here, capture_output=True).returncode, 0)
+
+
 if __name__ == '__main__':
     unittest.main()

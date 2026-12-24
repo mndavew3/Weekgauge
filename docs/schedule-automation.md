@@ -51,6 +51,12 @@ If anything needs administrator rights, stop and tell me.
    - if Weekgauge is gone, tells me once how to remove the task, then stays quiet;
    - never downloads or updates anything.
 
+On Windows, also: use py or pythonw.exe from the real Python install, never the
+Microsoft Store python or python3 shortcuts; give the scheduled task a start-in
+folder, and let it run on battery and catch up a missed start; ask me whether
+the notification appeared; and don't delete a test page while the browser may
+still be opening it.
+
 Neither the icon nor the weekly run may use any tokens: never call Claude from
 them, and never run Weekgauge's grade, floor, bench or score commands.
 
@@ -75,9 +81,11 @@ Claude shows you the full list first and waits for your yes. Expect:
 - Weekgauge's week start day and hour, only if you choose the weekly run and no weeks are stored yet
 - a file with the removal steps
 
+On Windows, the first double-click may ask which app opens .html files. Pick your web browser. The icon shows nothing while it works (43 seconds the first time in our trial), and the notification says it comes from Windows PowerShell.
+
 ## What it costs
 
-Setting it up uses tokens once, for the conversation with Claude. The icon and the weekly run use none. In our trials, setting up both took about 730,000 raw tokens (everything read and written, cache included), the weekly run alone about 580,000, and removing about 190,000 to 240,000.
+Setting it up uses tokens once, for the conversation with Claude. The icon and the weekly run use none. In our trials, setting up both took about 730,000 raw tokens on Linux, and between 570,000 and 1,750,000 on Windows 11 (everything read and written, cache included). The weekly run alone took about 580,000 on Linux, and removing took about 190,000 to 340,000.
 
 ## How to remove it
 
@@ -85,4 +93,4 @@ Ask Claude where it saved the removal steps, or paste this: `Remove what you set
 
 ## What has been tested
 
-Two trials on 23 December 2026: Linux with a KDE desktop, Claude Code with Claude Sonnet 5.6, made-up records. The first set up both the icon and the weekly job. The second set up the weekly job with the prompt as it reads now. In both, the job ran through the computer's own scheduler and the removal line took away what was added. After the second, Weekgauge still read its stored weeks, with the week settings kept on purpose. The icon's picture has not been checked by eye. Not tried on macOS or Windows.
+Trials on 23 December 2026 with Claude Code and Claude Sonnet 5.6, made-up records. Linux with a KDE desktop: the icon and the weekly job, then the weekly job again after a correction to the prompt. Windows 11, twice, the second time with the prompt as it reads now: the icon and the weekly job were set up and ran, and the removal line took them away. With the settings file broken on purpose, a double-click on the icon showed a message saying why. That double-click was made by a script moving the mouse, not by a person. Not tried on macOS.

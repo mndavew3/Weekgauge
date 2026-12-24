@@ -2,10 +2,13 @@
 import datetime
 import html
 import math
+import sys
 
 from .floor import PARTS_NOTE
 from .judge import WORD, against_start, baseline, state, tool_note, verdict
 from .measure import BETTER, JUDGED, TYPICAL, WORDS
+
+PY = 'py' if sys.platform == 'win32' else 'python3'    # the command this computer's reader would type
 
 ARROW = {'improved': '&#10003;', 'regressed': '&#10007;', 'up': '&#8593;', 'down': '&#8595;', 'noise': '&#8776;', 'early': '&#8943;', 'missing': '&#8211;'}
 CHARTS = ('typical_prompt', 'graded_prompt', 'typical_steps', 'typical_step', 'context_per_step', 'cost_typical_prompt', 'corrections', 'interrupted',
@@ -231,7 +234,7 @@ def number_card(title, pair, of, explain, ranged=None, beside='', after='', week
 def reference(plain, clock):
     """What stands beside Setup: plain Claude Code's first step where "floor" has measured it, else how to get it."""
     if not plain:
-        return '', ('<p class="soft">No reference yet. To get one, run <code>python3 -m weekgauge floor --model MODEL</code>: it measures what plain Claude Code reads '
+        return '', ('<p class="soft">No reference yet. To get one, run <code>' + PY + ' -m weekgauge floor --model MODEL</code>: it measures what plain Claude Code reads '
                     'on its first step. It uses your tokens (12 short runs).</p>')
     return (f' <span class="soft" style="font-size:20px">plain: {thousands(plain["tokens"])}</span>',
             f'<p class="soft">Plain is Claude Code with its own instructions, tools and skills and nothing of yours, asked a one-word question. Measured {clock.day(plain["at"])} '
@@ -241,7 +244,7 @@ def reference(plain, clock):
 def score_card(s, before=None):
     """The Weekgauge Score: stored by the optional "score" command, or how to get it."""
     if not s:
-        value, more = 'not run yet', ('Your setup against plain Claude Code on the same three small jobs. To get it, run <code>python3 -m weekgauge score --model MODEL</code>. '
+        value, more = 'not run yet', ('Your setup against plain Claude Code on the same three small jobs. To get it, run <code>' + PY + ' -m weekgauge score --model MODEL</code>. '
                                       'That is 18 short chats and it uses your tokens. On the PC we tried, they took about 2.2 million raw tokens. Higher is better; plain Claude Code is 100.')
     else:
         value = 'cannot be scored' if s['score'] is None else (pair_of(f'{before[1]:.0f}' if before else None, f'{s["score"]:.0f}', 'no run yet')
@@ -365,3 +368,12 @@ def build(weeks, conf, clock, changes, items, bench, running, count, floors, num
 <h2>Fixed test jobs</h2><div class="card">{f"<table><thead><tr><th>day</th><th>model</th><th>version</th><th>passed</th><th>standard tokens, thousands</th><th>steps</th></tr></thead><tbody>{tests}</tbody></table>" if tests else "Not available: never run. See weekgauge bench."}</div>
 <h2>Not available here</h2><div class="card">{html.escape("; ".join(missing)) or "Every figure is available."}</div></section>
 </main><div id="tip"></div><script>{JS}</script></body></html>'''
+
+
+def not_yet(need):
+    """The page shown before any week has enough prompts, so a first click never ends in an error."""
+    return ('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>Weekgauge</title><style>:root{color-scheme:light dark}body{font:1.1rem/1.5 system-ui,sans-serif;max-width:36rem;margin:3rem auto;padding:0 1rem}</style>'
+            '<h1>Not enough to show yet</h1>'
+            f'<p>Weekgauge needs one week with {need} or more prompts, with at least 5 of each usual length, before it can show figures.</p>'
+            '<p>Keep using Claude Code as usual, then open Weekgauge again. Running it by hand? Run update first.</p></html>')

@@ -4,6 +4,7 @@ import datetime
 import json
 import os
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 DAYS = ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')
@@ -116,9 +117,8 @@ def redo_rows(conf):
         print(f'note: redos: {path} does not exist; interruptions are shown instead')
         return None
     try:
-        db = sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=30)
-        rows = db.execute(s['query']).fetchall()
-        db.close()
+        with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=30)) as db:
+            rows = db.execute(s['query']).fetchall()
         if rows and len(rows[0]) != 3:
             raise sqlite3.Error('the query must return three columns: time, corrections, messages')
     except (sqlite3.Error, sqlite3.Warning) as e:
@@ -141,12 +141,11 @@ def source(conf, name, needed):
         return None
     try:
         if s.get('sqlite'):
-            db = sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=30)
-            have = {r[1] for r in db.execute(f'PRAGMA table_info({quoted(s["table"])})')}
-            if not {s[k] for k in needed} <= have:    # SQLite would quietly read an unknown "column" as plain text
-                raise KeyError(f'table {s["table"]} lacks a named column')
-            rows = [dict(zip(needed, r)) for r in db.execute(f'SELECT {", ".join(quoted(s[k]) for k in needed)} FROM {quoted(s["table"])}')]
-            db.close()
+            with closing(sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True, timeout=30)) as db:
+                have = {r[1] for r in db.execute(f'PRAGMA table_info({quoted(s["table"])})')}
+                if not {s[k] for k in needed} <= have:    # SQLite would quietly read an unknown "column" as plain text
+                    raise KeyError(f'table {s["table"]} lacks a named column')
+                rows = [dict(zip(needed, r)) for r in db.execute(f'SELECT {", ".join(quoted(s[k]) for k in needed)} FROM {quoted(s["table"])}')]
         else:
             with open(path, encoding='utf-8-sig', newline='') as handle:
                 rows = [{k: r[s[k]] for k in needed} for r in csv.DictReader(handle)]

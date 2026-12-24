@@ -308,7 +308,7 @@ We made Weekgauge because we didn't see these things in their descriptions: a cl
 
 ## Has it been tested?
 
-On Linux with Python 3.12 and Claude Code 2.1.353, yes. The score has had one full run, on one PC, with one model. It's written to work on macOS and Windows too, but **nobody has tried it there yet**. If you do, please tell us how it went.
+On Linux with Python 3.12 and Claude Code 2.1.353, yes. The score has had one full run, on one PC, with one model. On a Windows 11 test machine, the tests, the demo page and the setup prompt work; the four optional commands that use tokens have not been tried there. It's written to work on macOS too, but **nobody has tried it there yet**. If you do, please tell us how it went.
 
 To run the tests, which use made-up records only:
 

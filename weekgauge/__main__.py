@@ -7,6 +7,7 @@ import statistics
 import sys
 import time
 import webbrowser
+from contextlib import closing
 from pathlib import Path
 
 from . import bench, card, demo, floor, grade, jobs, judge, page, score, share
@@ -129,6 +130,8 @@ def main():
         print(f'Made-up records are in {out}. Next:\n  {Path(sys.executable).name} -m weekgauge --data "{out / "data"}" update --page')
         return
     folder = data_folder(args.data)
+    if folder.exists() and not folder.is_dir():
+        raise Trouble(f'--data must be a folder, not a file: {folder}')
     if args.command == 'init':
         path = folder / 'config.json'
         if path.exists():
@@ -140,7 +143,13 @@ def main():
         return print(f'wrote {path}')
     conf = load_config(folder)
     clock = Clock(conf)
-    db, running = connect(folder), clock.week(time.time())
+    with closing(connect(folder)) as db:
+        handle(args, folder, conf, clock, db)
+
+
+def handle(args, folder, conf, clock, db):
+    """Every command that reads or writes the stored figures."""
+    running = clock.week(time.time())
 
     if args.command == 'change':
         db.execute('INSERT INTO own_change (at, label) VALUES (?,?)', (clock.parse(args.at, 'local') if args.at else time.time(), args.label))
@@ -173,6 +182,13 @@ def main():
         print(f'{done["written"]} weeks written, {done["kept"]} kept as they were (their old records are gone)\n')
     weeks = load(db)
     if not weeks:
+        if (args.command == 'page' or getattr(args, 'page', False)) and not getattr(args, 'share', False):
+            out = Path(getattr(args, 'out', None) or folder / 'weekgauge.html').resolve()
+            out.write_text(page.not_yet(conf['min_prompts']), encoding='utf-8')
+            print(f'wrote {out}')
+            if getattr(args, 'open', False):
+                webbrowser.open(out.as_uri())
+            return
         raise Trouble('nothing is stored yet; run "update" first')
     mix, shared = conf['mix'] or setting(db, 'mix'), getattr(args, 'share', False)
     if shared:
@@ -201,7 +217,9 @@ def main():
             changes, items, tests, floors, numbers = share.changes(changes), share.before_after(items), share.bench(tests), share.floors(floors), share.numbers(numbers)
         text = page.build(weeks, conf, clock, changes, items, tests, running, getattr(args, 'weeks', 12), floors, numbers, card.scorecard(weeks, conf, running))
         if not text:
-            raise Trouble('no week has enough prompts for figures yet')
+            if shared:
+                raise Trouble('no week has enough prompts for figures yet')
+            text = page.not_yet(conf['min_prompts'])
         out = Path(getattr(args, 'out', None) or folder / ('weekgauge-share.html' if shared else 'weekgauge.html')).resolve()
         out.write_text(text, encoding='utf-8')
         print(f'wrote {out}')
